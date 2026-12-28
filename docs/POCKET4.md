@@ -48,9 +48,8 @@ OpenRC, KDE Plasma, dist-kernel). Wsparcie UMPC w instalatorze: [HARDWARE.md](HA
 - **NIGDY nie montować ręcznie dysku docelowego przed `./install.sh --resume`** — skaner resume
   nie zamontuje zajętej partycji → fallback do świeżej instalacji → format. Także `tail -F`
   na plikach z targetu trzyma mount busy (`fuser -vm` do diagnozy).
-- Przy resume na istniejącym systemie pilnować, że faza `disks` odmawia formatowania
-  (`_resume_target_has_system()` — fix po dwóch niemal-wipe'ach; ścieżka TUI =
-  `tui/progress.sh screen_progress`, NIE tylko CLI `run_pre_chroot`).
+- `--resume` z zasady nie formatuje (`_KEEP_DISK` w `tui/progress.sh`, po dwóch niemal-wipe'ach):
+  montuje znaleziony system albo przerywa.
 - Przed switchem kernela: btrfs snapshot `/` (`btrfs subvolume snapshot / /.snapshots/...`)
   — rollback w 10 sekund.
 
