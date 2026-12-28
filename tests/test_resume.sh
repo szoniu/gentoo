@@ -194,6 +194,15 @@ _reset; _disk sda sda2:ext4:R1; _install sda2 "" 1
 printf "TARGET_DISK='/dev/sda'\nHOSTNAME='cut of" > "${DEV}/sda2${CONFIG_ON_TARGET}"
 assert_eq "…also when it is cut off further on" "1 /dev/sda2 no" "$(_resume) $([[ -e "${CONFIG_FILE}" ]] && echo yes || echo no)"
 
+_plain() { printf '%s\n' "$1" > "${T}/line"; if _is_plain_config "${T}/line"; then echo data; else echo code; fi; }
+( HOSTNAME="it's a \$(touch ${T}/ran) \`x\` \\ ż" LOCALE=$'two\nlines\'' USERNAME=""; config_save "${T}/saved" ) >/dev/null 2>&1
+assert_eq "whatever config_save writes is plain data" "data" "$(_plain "$(cat "${T}/saved")")"
+for v in "HOSTNAME=\$(touch ${T}/ran)" "HOSTNAME='a'\$(touch ${T}/ran)" "HOSTNAME='a'; touch ${T}/ran" 'HOSTNAME="$(id)"' "touch ${T}/ran" "HOSTNAME='a' touch ${T}/ran"; do
+    assert_eq "not taken from the disk: ${v//${T}/T}" "code" "$(_plain "${v}")"
+done
+_reset; _disk sda sda2:ext4:R1; _install sda2 "" 1; echo "LOCALE=\$(touch ${T}/ran)" >> "${DEV}/sda2${CONFIG_ON_TARGET}"
+assert_eq "a config with a command in it is no config" "1 /dev/sda2 no" "$(_resume) $([[ -e "${T}/ran" ]] && echo ran || echo no)"
+
 echo "=== Two interrupted installations ==="
 # Choosing another disk in the wizard of --resume leaves the first one on purpose
 _two_found() { _reset; _disk sda sda2:ext4:R1; _install sda2 "" 1; _disk sdb sdb2:ext4:R2; _install sdb2 "" 1; }

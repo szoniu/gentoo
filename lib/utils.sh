@@ -455,7 +455,7 @@ _infer_from_fstab() {
                     btrfs)
                         FILESYSTEM="btrfs"
                         export FILESYSTEM
-                        if [[ "${opts}" =~ subvol=/?([^,]+) ]]; then
+                        if [[ "${opts}" =~ subvol=/?([^,:]+) ]]; then
                             # The layout itself. A bare "yes" was read by
                             # mount_filesystems as a subvolume of that name.
                             BTRFS_SUBVOLUMES="${BASH_REMATCH[1]}:/"
@@ -479,7 +479,7 @@ _infer_from_fstab() {
 
         # The other btrfs subvolumes
         if [[ "${fstype}" == "btrfs" && "${mpoint}" != "/" && -n "${BTRFS_SUBVOLUMES:-}" && \
-              "${opts}" =~ subvol=/?([^,]+) ]]; then
+              "${opts}" =~ subvol=/?([^,:]+) && "${mpoint}" == /* && "/${mpoint}/" != */../* && "${mpoint}" != *:* ]]; then
             BTRFS_SUBVOLUMES+=":${BASH_REMATCH[1]}:${mpoint}"
         fi
 

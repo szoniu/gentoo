@@ -155,6 +155,10 @@ infer_config_from_partition "/dev/sda2" "btrfs" || rc=$?
 assert_eq "Return code 0 (sufficient)" "0" "${rc}"
 assert_eq "FILESYSTEM btrfs" "btrfs" "${FILESYSTEM:-}"
 assert_eq "BTRFS_SUBVOLUMES" "@:/:@home:/home" "${BTRFS_SUBVOLUMES:-}"
+_layout_from() { ( unset BTRFS_SUBVOLUMES; mkdir -p "${TEST_TMPDIR}/fst/etc"; printf 'UUID=x / btrfs subvol=/@ 0 1\n%s\n' "$1" > "${TEST_TMPDIR}/fst/etc/fstab"
+    _infer_from_fstab "${TEST_TMPDIR}/fst" >/dev/null 2>&1; echo "${BTRFS_SUBVOLUMES}" ); }
+assert_eq "a mount point outside the target is ignored" "@:/" "$(_layout_from 'UUID=x /../../etc btrfs subvol=@evil 0 2')"
+assert_eq "…an ordinary one is not" "@:/:@var-log:/var/log" "$(_layout_from 'UUID=x /var/log btrfs subvol=/@var-log,noatime 0 2')"
 assert_eq "GPU_VENDOR amd" "amd" "${GPU_VENDOR:-}"
 
 rm -rf "${ROOTS}"

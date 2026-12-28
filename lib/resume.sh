@@ -99,6 +99,18 @@ _is_resumable() {
     return 1
 }
 
+# _is_plain_config — nothing but NAME='value' lines, the way config_save writes them
+#
+# config_load runs this file as shell code, as root, before anybody has confirmed
+# that this is the right disk. A line cut off by a crash does not pass either.
+_is_plain_config() {
+    local line
+    local re="^[A-Z][A-Z0-9_]*=(('[^']*'|\\\\')+|\\\$'([^'\\\\]|\\\\.)*')\$"
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        [[ -z "${line}" || "${line}" == \#* || "${line}" =~ ${re} ]] || return 1
+    done < "$1"
+}
+
 # _copy_resume_data — Bring checkpoints, the config and fstab off the disk
 # $1 — UUID of the filesystem, $2 — its root directory
 _copy_resume_data() {
@@ -120,7 +132,7 @@ _copy_resume_data() {
         rm -f "${CONFIG_FILE}"
         ( umask 077; cp "${root}${CONFIG_ON_TARGET}" "${CONFIG_FILE}" ) || return 1
         # TARGET_DISK is near the top, so a file cut off further on still has it
-        if bash -n "${CONFIG_FILE}" 2>/dev/null; then
+        if _is_plain_config "${CONFIG_FILE}"; then
             RESUME_HAS_CONFIG=1
         else
             ewarn "The config on the disk is damaged — working it out from the installed system"
