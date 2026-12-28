@@ -149,7 +149,7 @@ SBATEOF
     # the graphical menu keeps working too — not just a bare text console.
     local root_uuid grub_dir stub="/tmp/grub-redirect.cfg"
     root_uuid=$(get_uuid "${ROOT_PARTITION}")
-    if [[ "${FILESYSTEM:-}" == "btrfs" ]]; then
+    if btrfs_root_on_subvolume; then
         grub_dir="/@/boot/grub"   # root lives on subvol @; GRUB sees the top tree
     else
         grub_dir="/boot/grub"

@@ -2,9 +2,34 @@
 # tui/extra_packages.sh — Additional packages + optional repos selection
 source "${LIB_DIR}/protection.sh"
 
+# _extra_pkg_state — "on"/"off" for a checklist package. A list that already
+# exists (preset, or an earlier pass through this screen) decides; the default
+# only applies when nobody has chosen yet.
+_extra_pkg_state() {
+    local pkg="$1" default="$2"
+    if [[ -z "${EXTRA_PACKAGES+x}" ]]; then
+        echo "${default}"
+    elif [[ " ${EXTRA_PACKAGES} " == *" ${pkg} "* ]]; then
+        echo "on"
+    else
+        echo "off"
+    fi
+}
+
+# _extra_pkg_atom — the package a checklist tag installs
+_extra_pkg_atom() {
+    case "$1" in
+        fastfetch) echo "app-misc/fastfetch" ;;
+        btop)      echo "sys-process/btop" ;;
+        kitty)     echo "x11-terms/kitty" ;;
+        v4l-utils) echo "media-libs/libv4l" ;;
+        *)         echo "$1" ;;
+    esac
+}
+
 screen_extra_packages() {
     # Step 1: Build checklist — base items + conditional ROG item
-    local -a checklist_args=(
+    local -a base_packages=(
         "fastfetch"    "System info tool (like neofetch)"     "on"
         "btop"         "Resource monitor (top/htop alternative)" "on"
         "kitty"        "GPU-accelerated terminal emulator"   "on"
@@ -13,6 +38,22 @@ screen_extra_packages() {
         "sys-process/htop"  "Interactive process viewer"       "off"
         "v4l-utils"        "Video4Linux webcam/capture utilities (libv4l)" "off"
     )
+    local -a checklist_args=()
+    local offered=" " atom i
+    for (( i = 0; i < ${#base_packages[@]}; i += 3 )); do
+        atom=$(_extra_pkg_atom "${base_packages[i]}")
+        checklist_args+=("${base_packages[i]}" "${base_packages[i+1]}" \
+            "$(_extra_pkg_state "${atom}" "${base_packages[i+2]}")")
+        offered+="${atom} "
+    done
+
+    # Chosen packages the checklist does not offer go to the free-form field
+    local -a chosen=() typed=()
+    local pkg
+    read -ra chosen <<< "${EXTRA_PACKAGES:-}"
+    for pkg in "${chosen[@]}"; do
+        [[ "${offered}" == *" ${pkg} "* ]] || typed+=("${pkg}")
+    done
 
     # Conditional: ASUS ROG tools (only shown when ROG hardware detected)
     if [[ "${ASUS_ROG_DETECTED:-0}" == "1" ]]; then
@@ -104,9 +145,6 @@ screen_extra_packages() {
             wwan-tools)
                 ENABLE_WWAN="yes"
                 ;;
-            v4l-utils)
-                pkgs+=("media-libs/libv4l")
-                ;;
             grub-theme)
                 ENABLE_GRUB_THEME="yes"
                 ;;
@@ -129,17 +167,8 @@ screen_extra_packages() {
                 NOCTALIA_COMPOSITOR=$(echo "${compositor}" | tr -d '"')
                 export NOCTALIA_COMPOSITOR
                 ;;
-            fastfetch)
-                pkgs+=("app-misc/fastfetch")
-                ;;
-            btop)
-                pkgs+=("sys-process/btop")
-                ;;
-            kitty)
-                pkgs+=("x11-terms/kitty")
-                ;;
             *)
-                pkgs+=("${item}")
+                pkgs+=("$(_extra_pkg_atom "${item}")")
                 ;;
         esac
     done
@@ -153,7 +182,7 @@ screen_extra_packages() {
         "Enter any additional packages (space-separated).\n\n\
 Examples: app-editors/nano sys-process/lsof net-misc/curl\n\n\
 Leave empty to skip:" \
-        "") || return "${TUI_BACK}"
+        "${typed[*]}") || return "${TUI_BACK}"
 
     # Combine checklist + free-form packages
     local all_pkgs="${pkgs[*]}"

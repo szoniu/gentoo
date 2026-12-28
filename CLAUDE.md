@@ -154,7 +154,7 @@ Tier sizing scaled by RAM: >16 GB: small=-j2, heavy=-j6 · 8-16 GB: small=-j2, h
 
 Wywoływane **PRZED** `kernel_install_dist` (nie po) — `emerge gentoo-kernel-bin` uruchamia dracut w postinst hook który WYMAGA `/etc/dracut.conf.d/root.conf` żeby zadziałać w chroot kontekście.
 
-Dla btrfs dodaje `rootflags=subvol=@` (lub innego subvol jeśli `BTRFS_SUBVOLUMES` mapuje inny do `/`). Bez tego po reboocie kernel nie znajdzie roota — bootuje na top-level btrfs gdzie tylko subwoluminy widoczne jako foldery.
+Dla btrfs dodaje `rootflags=subvol=@` (lub innego subvol jeśli `BTRFS_SUBVOLUMES` mapuje inny do `/`; przy jawnie pustym układzie nic). Bez tego po reboocie kernel nie znajdzie roota — bootuje na top-level btrfs gdzie tylko subwoluminy widoczne jako foldery.
 
 **GRUB cmdline NIE dubluje rootflags**: `_configure_grub` w `lib/bootloader.sh` celowo NIE wpisuje `rootflags=subvol=@` do `GRUB_CMDLINE_LINUX` — `grub-mkconfig`/`10_linux` sam wykrywa subwol zamontowanego roota i wstrzykuje **właściwy** `rootflags=subvol=<actual>`. Wpisywanie ręczne dawało duplikat (złapane na GPD Pocket 4), a zahardkodowane `@` byłoby błędne dla roota na innym subwolu. `bootloader_install` ma safety net: jeśli po `grub-mkconfig` BRAK `rootflags=subvol=` → wpisuje ręcznie do `/etc/default/grub` i regeneruje. (To osobne od dracut root.conf — dracut to initramfs, to jest kernel cmdline.)
 
@@ -235,6 +235,8 @@ bash tests/test_multiboot.sh     # Multi-boot: detekcja OS-ów, LUKS/LVM, wykluc
 bash tests/test_infer_config.sh  # Config inference from installed system (59 assertions)
 bash tests/test_hybrid_gpu.sh    # Hybrid GPU + ASUS ROG + recommendation (27 assertions)
 bash tests/test_validate.sh      # Config validation before install: nośnik live, detekcja poza kreatorem, override związany z dyskiem (41 assertions)
+bash tests/test_secrets.sh       # Hashe haseł: nie w logu ani w argumentach, log i preset 0600 (9 assertions)
+bash tests/test_preset_wizard.sh # Kreator po presecie: przeskok, droga wstecz, pakiety, btrfs, czekanie po sfdisk, gum (48 assertions)
 bash tests/test_shrink.sh        # Shrink + dual-boot: akcje krytyczne, read-back, resolver nowej partycji, konsumpcja TRY_NO_CONTINUE na pty, realny parser sfdisk (78 assertions)
 bash tests/test_surface.sh       # Surface detection, config vars, kernel types, inference (25 assertions)
 bash tests/test_peripherals.sh   # Peripheral detection, config vars, inference (38 assertions)
@@ -249,6 +251,12 @@ Pojedynczy test = uruchom jego plik bezpośrednio (`bash tests/test_<x>.sh`). Ca
 
 ## Znane wzorce i pułapki
 
+- **Przeskok presetu staje na `screen_user_config`**, gdy brakuje czegoś z `ACCOUNT_VARS` (`lib/constants.sh`), a potem idzie na podsumowanie. Wstecz z tego ekranu kończy przeskok.
+- **Droga wstecz omija `screen_preset_save`** (`run_wizard`): „No” wracało tam na podsumowanie z błędami. Samo Esc nie wystarcza, bo whiptail 0.52.24 go nie obsługuje. Kody `dialog_yesno`: „No” 1, Esc 128 (gum) albo 255 (dialog).
+- **Ekran nie może zgubić wartości z presetu:** zaznaczenia i podpowiedzi bierz ze zmiennej, nie ze stałej.
+- **gum dzieli `--selected` po przecinkach** — w opisach poprzedza je `\,`.
+- **`BTRFS_SUBVOLUMES`: brak zmiennej = układ domyślny (uzupełnia `config_load`), jawnie pusta = bez subwolumenów.** `mount_filesystems` rozpoznaje istniejące `@` i zapisuje je jako `@:/`. O położenie roota pytaj tylko `btrfs_root_on_subvolume()` (`lib/utils.sh`). Chroot dostaje wynik `config_save`, nie kopię `CONFIG_FILE` sprzed partycjonowania.
+- **Czekanie na węzły jest w pętli `disk_execute_plan`, zaraz po `sfdisk`**, nie po niej: `mkfs` to następna pozycja tej samej listy.
 - `(( var++ ))` przy var=0 zwraca exit 1 pod `set -e` → zawsze dodawać `|| true`
 - `lib/constants.sh` używa `: "${VAR:=default}"` zamiast `readonly` żeby testy mogły nadpisywać
 - `lib/protection.sh` sprawdza `$_GENTOO_INSTALLER` — testy muszą to exportować
@@ -278,7 +286,7 @@ Pojedynczy test = uruchom jego plik bezpośrednio (`bash tests/test_<x>.sh`). Ca
 - **Zabicie `tee` może kaskadowo ubić bieżącą komendę**: Gdy `try()` używa `| tee`, zabicie `tee` → broken pipe → SIGPIPE do komendy (np. genkernel). NIE zabijać tee podczas trwającej kompilacji — poczekać aż się zawiesi (brak aktywności w `top`).
 - **`genkernel` przy retry buduje od nowa**: `genkernel all` robi `make mrproper` na początku — retry po padnięciu = pełna rekompilacja (20-60 min). Normalne zachowanie.
 - **Exit code `0` przy faktycznym błędzie w `try()`**: Po `if cmd; then ...; fi` bez `else`, bash ustawia `$?` na 0 niezależnie od exit code komendy. `try()` wyświetla "Failed (exit 0)" mimo błędu. Bug kosmetyczny — detekcja błędu działa.
-- **Hasła/hashe NIGDY w argumentach komend**: `openssl passwd -6 "${password}"` i `usermod -p "${hash}"` widoczne w `ps aux`. Używać: `openssl passwd -6 -stdin <<< "${password}"` i `bash -c 'echo "user:$1" | chpasswd -e' -- "${hash}"`.
+- **Hasła/hashe NIGDY w argumentach komend**: `openssl passwd -6 "${password}"` i `usermod -p "${hash}"` widoczne w `ps aux`. Używać: `openssl passwd -6 -stdin <<< "${password}"` i `_set_password_hash` (`lib/system.sh`), która podaje hash przez środowisko. Argument pozycyjny nie wystarcza: widzi go `ps`, a `try()` zapisuje całe polecenie do `/var/log/gentoo-installer.log`. Log i eksportowany preset mają prawa 0600.
 - **`eval` na zewnętrznych danych**: Nie `eval "${line}"` na output `blkid` / plików konfig. Złośliwy label partycji może zawierać kod. Parsować przez `case`/`read` lub `declare`.
 - **Hostname validation**: Hostname trafia do `/etc/conf.d/hostname` (source'owany przez OpenRC) i `/etc/hosts`. Walidować regex RFC 1123: `^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`.
 - **`eval echo "~${user}"` → injection**: Zamiast tego `getent passwd "${user}" | cut -d: -f6`.

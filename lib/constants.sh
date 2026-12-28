@@ -92,6 +92,16 @@ readonly -a CHECKPOINTS=(
     "finalize"
 )
 
+# Default btrfs layout. Offered by the filesystem screen and filled in by
+# config_load when a btrfs config never set one.
+readonly BTRFS_DEFAULT_SUBVOLUMES="@:/:@home:/home:@var-log:/var/log:@snapshots:/.snapshots"
+
+# What screen_user_config collects and a preset may lack. Read by
+# validate_config (required) and by the preset skip in run_wizard (which
+# stops at the password screen when any of these is empty) — one list, so the
+# skip cannot jump past something the summary then rejects.
+readonly -a ACCOUNT_VARS=(USERNAME ROOT_PASSWORD_HASH USER_PASSWORD_HASH)
+
 # Configuration variable names (for save/load)
 readonly -a CONFIG_VARS=(
     INIT_SYSTEM

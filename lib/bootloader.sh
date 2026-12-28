@@ -59,14 +59,10 @@ bootloader_install() {
     # avoid a duplicate). If it somehow didn't, the kernel would mount the
     # btrfs top-level and never find the system — so re-add it explicitly
     # and regenerate.
-    if [[ "${FILESYSTEM:-}" == "btrfs" ]] && \
+    if btrfs_root_on_subvolume && \
        ! grep -q 'rootflags=subvol=' /boot/grub/grub.cfg 2>/dev/null; then
         ewarn "grub-mkconfig did not add rootflags=subvol= — injecting it manually"
-        if grep -q '^GRUB_CMDLINE_LINUX=' /etc/default/grub 2>/dev/null; then
-            sed -i 's|^GRUB_CMDLINE_LINUX=.*|GRUB_CMDLINE_LINUX="rootflags=subvol=@"|' /etc/default/grub
-        else
-            echo 'GRUB_CMDLINE_LINUX="rootflags=subvol=@"' >> /etc/default/grub
-        fi
+        _grub_add_btrfs_rootflags /etc/default/grub
         try "Re-generating GRUB configuration (btrfs rootflags)" grub-mkconfig -o /boot/grub/grub.cfg
     fi
 
@@ -80,6 +76,19 @@ bootloader_install() {
     _verify_efi_entries
 
     einfo "Bootloader installation complete"
+}
+
+# _grub_add_btrfs_rootflags — Append rootflags=subvol=@ to GRUB_CMDLINE_LINUX
+#
+# Appends a line instead of rewriting the existing one, which would drop every
+# other parameter in it. grub-mkconfig sources this file as shell, so the
+# variable can simply extend itself.
+_grub_add_btrfs_rootflags() {
+    local grub_default="$1"
+    grep -q 'rootflags=subvol=' "${grub_default}" 2>/dev/null && return 0
+    # shellcheck disable=SC2016  # expanded by grub-mkconfig, not here
+    echo 'GRUB_CMDLINE_LINUX="${GRUB_CMDLINE_LINUX:+${GRUB_CMDLINE_LINUX} }rootflags=subvol=@"' \
+        >> "${grub_default}"
 }
 
 # _configure_grub — Set up /etc/default/grub

@@ -107,7 +107,8 @@ KMEOF
 generate_fstab() {
     einfo "Generating /etc/fstab..."
 
-    local fstab="/etc/fstab"
+    # FSTAB_ROOT is empty in production; tests write elsewhere
+    local fstab="${FSTAB_ROOT:-}/etc/fstab"
     local fs="${FILESYSTEM:-ext4}"
 
     {
@@ -122,7 +123,11 @@ generate_fstab() {
         if [[ -n "${root_uuid}" ]]; then
             case "${fs}" in
                 btrfs)
-                    echo "UUID=${root_uuid}   /             btrfs   subvol=@,compress=zstd,noatime,defaults  0 1"
+                    local root_opts="compress=zstd,noatime,defaults"
+                    if btrfs_root_on_subvolume; then
+                        root_opts="subvol=@,${root_opts}"
+                    fi
+                    echo "UUID=${root_uuid}   /             btrfs   ${root_opts}  0 1"
                     # Additional subvolumes
                     if [[ -n "${BTRFS_SUBVOLUMES:-}" ]]; then
                         local IFS=':'
@@ -199,13 +204,22 @@ install_filesystem_tools() {
 
 # --- Users ---
 
+# _set_password_hash — chpasswd with the hash in neither argv nor the log
+#
+# try() logs the whole command, and argv is visible to everyone in `ps`; the
+# environment of a root process is not.
+_set_password_hash() {
+    local user="$1" hash="$2"
+    _PASSWORD_HASH="${hash}" try "Setting password for ${user}" \
+        bash -c 'printf "%s:%s\n" "$1" "${_PASSWORD_HASH}" | chpasswd -e' -- "${user}"
+}
+
 system_create_users() {
     einfo "Creating users..."
 
-    # Set root password (pipe hash to avoid exposure in process list)
+    # Set root password
     if [[ -n "${ROOT_PASSWORD_HASH:-}" ]]; then
-        try "Setting root password" \
-            bash -c 'echo "root:$1" | chpasswd -e' -- "${ROOT_PASSWORD_HASH}"
+        _set_password_hash root "${ROOT_PASSWORD_HASH}"
     fi
 
     # Create regular user
@@ -229,8 +243,7 @@ system_create_users() {
             useradd -m -G "${groups}" -s /bin/bash "${USERNAME}"
 
         if [[ -n "${USER_PASSWORD_HASH:-}" ]]; then
-            try "Setting user password" \
-                bash -c 'echo "$1:$2" | chpasswd -e' -- "${USERNAME}" "${USER_PASSWORD_HASH}"
+            _set_password_hash "${USERNAME}" "${USER_PASSWORD_HASH}"
         fi
 
         # Setup sudo
