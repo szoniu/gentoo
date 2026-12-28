@@ -142,11 +142,13 @@ stage3_extract() {
     local file="${STAGE3_FILE}"
 
     # On retry after a failed attempt, clean up stale contents
-    # (keep stage3 tarball, lost+found, and ESP mount point)
+    # (keep stage3 tarball, lost+found, ESP mount point and /tmp). The checkpoints
+    # and the config for --resume are in /tmp on the target and get there before
+    # this phase, so every installation used to lose them right here.
     if [[ -n "$(ls -A "${MOUNTPOINT}" 2>/dev/null)" ]]; then
         local non_tarball
         non_tarball=$(find "${MOUNTPOINT}" -mindepth 1 -maxdepth 1 \
-            ! -name 'stage3-*' ! -name 'lost+found' ! -name 'efi' \
+            ! -name 'stage3-*' ! -name 'lost+found' ! -name 'efi' ! -name 'tmp' \
             2>/dev/null | head -1) || true
         if [[ -n "${non_tarball}" ]]; then
             ewarn "Target directory has stale files from previous attempt — cleaning up"
@@ -154,14 +156,14 @@ stage3_extract() {
             local -a nested_mounts
             readarray -t nested_mounts < <(awk -v mp="${MOUNTPOINT}" \
                 '$2 ~ "^"mp"/" && $2 !~ "^"mp"/efi$" {print $2}' \
-                /proc/mounts 2>/dev/null | sort -r)
+                "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null | sort -r)
             local m
             for m in "${nested_mounts[@]}"; do
                 [[ -z "${m}" ]] && continue
                 umount -l "${m}" 2>/dev/null || true
             done
             find "${MOUNTPOINT}" -mindepth 1 -maxdepth 1 \
-                ! -name 'stage3-*' ! -name 'lost+found' ! -name 'efi' \
+                ! -name 'stage3-*' ! -name 'lost+found' ! -name 'efi' ! -name 'tmp' \
                 -exec rm -rf {} + 2>/dev/null || true
         fi
     fi
@@ -175,13 +177,10 @@ stage3_extract() {
     # Cleanup tarball to save space
     rm -f "${file}" "${file}.DIGESTS"
 
-    # Re-mount ESP if it was unmounted during cleanup (stage3 doesn't include /efi)
-    if [[ -n "${ESP_PARTITION:-}" ]]; then
-        mkdir -p "${MOUNTPOINT}/efi"
-        if ! mountpoint -q "${MOUNTPOINT}/efi" 2>/dev/null; then
-            mount "${ESP_PARTITION}" "${MOUNTPOINT}/efi" 2>/dev/null || true
-        fi
-    fi
+    # Put back what the cleanup has unmounted: @home, @var-log and @snapshots of a
+    # btrfs, and the ESP. Without them the rest of the installation would write
+    # /home into @, where the empty @home hides it from the first boot on.
+    mount_filesystems
 
     einfo "Stage3 extracted to ${MOUNTPOINT}"
 }
