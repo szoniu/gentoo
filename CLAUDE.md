@@ -236,7 +236,7 @@ bash tests/test_infer_config.sh  # Config inference from installed system (59 as
 bash tests/test_hybrid_gpu.sh    # Hybrid GPU + ASUS ROG + recommendation (27 assertions)
 bash tests/test_validate.sh      # Config validation before install: nośnik live, detekcja poza kreatorem, override związany z dyskiem (41 assertions)
 bash tests/test_secrets.sh       # Hashe haseł: nie w logu ani w argumentach, log i preset 0600 (9 assertions)
-bash tests/test_preset_wizard.sh # Kreator po presecie: przeskok, droga wstecz, pakiety, btrfs, czekanie po sfdisk, gum (43 assertions)
+bash tests/test_preset_wizard.sh # Kreator po presecie: przeskok, droga wstecz, pakiety, btrfs, czekanie po sfdisk, gum (45 assertions)
 bash tests/test_shrink.sh        # Shrink + dual-boot: akcje krytyczne, read-back, resolver nowej partycji, konsumpcja TRY_NO_CONTINUE na pty, realny parser sfdisk (78 assertions)
 bash tests/test_surface.sh       # Surface detection, config vars, kernel types, inference (25 assertions)
 bash tests/test_peripherals.sh   # Peripheral detection, config vars, inference (38 assertions)
