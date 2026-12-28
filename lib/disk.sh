@@ -619,6 +619,27 @@ cleanup_target_disk() {
     einfo "Cleanup of ${disk} complete"
 }
 
+# release_mountpoint — Unmount whatever an earlier attempt left at MOUNTPOINT
+#
+# It can come from another disk than the one chosen now. mount_filesystems takes
+# a mounted root as done, so the new system would be written to the old one
+# (gentoo#25).
+release_mountpoint() {
+    if [[ "${DRY_RUN:-0}" == "1" ]] || ! mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then return 0; fi
+    ewarn "Unmounting $(_mounted_root_device), left at ${MOUNTPOINT} by an earlier attempt"
+    unmount_filesystems
+    if mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
+        die "${MOUNTPOINT} cannot be unmounted — nothing was changed"
+    fi
+}
+
+# _mounted_root_device — what is mounted at MOUNTPOINT (without the [/@] of btrfs)
+_mounted_root_device() {
+    local source
+    source=$(findmnt -nro SOURCE "${MOUNTPOINT}" 2>/dev/null | tail -1) || source=""
+    printf '%s' "${source%%\[*}"
+}
+
 # wait_for_block_device — wait until a device node actually exists
 #
 # udev creates nodes asynchronously after partprobe, so "the partition table is
@@ -720,6 +741,10 @@ _disk_clear_pre_wipe_detection() {
 }
 
 disk_execute_plan() {
+    # In the manual scheme the user may have mounted the root already; if it is
+    # the wrong one, mount_filesystems says so.
+    if [[ "${PARTITION_SCHEME:-auto}" != "manual" ]]; then release_mountpoint; fi
+
     if [[ ${#DISK_ACTIONS[@]} -eq 0 ]]; then
         # Generate plan based on scheme
         case "${PARTITION_SCHEME:-auto}" in
@@ -827,6 +852,12 @@ mount_filesystems() {
     fi
 
     mkdir -p "${MOUNTPOINT}"
+
+    # Everything below takes a mounted root as done, so it has to be OUR root
+    if mountpoint -q "${MOUNTPOINT}" 2>/dev/null && \
+       ! same_device "$(_mounted_root_device)" "${ROOT_PARTITION:-}"; then
+        die "${MOUNTPOINT} holds '$(_mounted_root_device)', not ${ROOT_PARTITION:-the root partition}. Unmount it and start again."
+    fi
 
     # Never chosen (unset) means the default, the same as in config_load; only
     # an explicitly empty layout means no subvolumes.
@@ -952,9 +983,12 @@ unmount_filesystems() {
         swapoff "${SWAP_PARTITION}" 2>/dev/null || true
     fi
 
+    # The swap file of an interrupted build lies on the target and keeps it busy
+    if declare -F cleanup_build_swap >/dev/null; then cleanup_build_swap; fi
+
     # Unmount in reverse order — find all mounts under MOUNTPOINT
     local -a mounts
-    readarray -t mounts < <(awk -v mp="${MOUNTPOINT}" '$3 == mp || $3 ~ "^"mp"/" {print $3}' /proc/mounts 2>/dev/null | sort -r)
+    readarray -t mounts < <(awk -v mp="${MOUNTPOINT}" '$2 == mp || $2 ~ "^"mp"/" {print $2}' "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null | sort -r)
 
     local mnt
     for mnt in "${mounts[@]}"; do

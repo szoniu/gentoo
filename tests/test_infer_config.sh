@@ -21,7 +21,13 @@ export MOUNTPOINT="${TEST_TMPDIR}/mnt"
 source "${LIB_DIR}/constants.sh"
 source "${LIB_DIR}/logging.sh"
 source "${LIB_DIR}/utils.sh"
+source "${LIB_DIR}/resume.sh"
 source "${LIB_DIR}/config.sh"
+
+# The installed systems are directories: ${ROOTS}/mnt/<partition>. Commands are
+# replaced, not installer functions, so the way to them is the real one.
+findmnt() { local d="${ROOTS}/mnt/${*: -1:1}"; d="${ROOTS}/mnt/${d##*/}"; if [[ -d "${d}" ]]; then echo "${d} /"; fi; }
+blkid() { sed -n "s/^$2 //p" "${UUID_MAP:-/dev/null}"; }
 
 PASS=0
 FAIL=0
@@ -49,14 +55,14 @@ clear_config_vars() {
 echo "=== Test 1: Full ext4+systemd installation ==="
 
 clear_config_vars
-export _RESUME_TEST_DIR="$(mktemp -d)"
-export _INFER_UUID_MAP="${_RESUME_TEST_DIR}/uuid_map"
+export ROOTS="$(mktemp -d)"
+export UUID_MAP="${ROOTS}/uuid_map"
 
-local_root="${_RESUME_TEST_DIR}/mnt/sda2"
+local_root="${ROOTS}/mnt/sda2"
 mkdir -p "${local_root}/etc/portage/package.accept_keywords"
 mkdir -p "${local_root}/etc/portage/repos.conf"
 
-cat > "${_RESUME_TEST_DIR}/uuid_map" <<'MAP'
+cat > "${ROOTS}/uuid_map" <<'MAP'
 aaaa-1111 /dev/sda1
 bbbb-2222-cccc-3333 /dev/sda2
 dddd-4444-eeee-5555 /dev/sda3
@@ -112,21 +118,21 @@ assert_eq "KERNEL_TYPE" "dist-kernel" "${KERNEL_TYPE:-}"
 assert_eq "MIRROR_URL first mirror" "https://mirror.example.com/gentoo" "${MIRROR_URL:-}"
 assert_eq "PARTITION_SCHEME" "auto" "${PARTITION_SCHEME:-}"
 
-rm -rf "${_RESUME_TEST_DIR}"
+rm -rf "${ROOTS}"
 
 # ================================================================
 echo ""
 echo "=== Test 2: Btrfs with subvolumes ==="
 
 clear_config_vars
-export _RESUME_TEST_DIR="$(mktemp -d)"
-export _INFER_UUID_MAP="${_RESUME_TEST_DIR}/uuid_map"
+export ROOTS="$(mktemp -d)"
+export UUID_MAP="${ROOTS}/uuid_map"
 
-local_root="${_RESUME_TEST_DIR}/mnt/sda2"
+local_root="${ROOTS}/mnt/sda2"
 mkdir -p "${local_root}/etc/portage"
 mkdir -p "${local_root}/etc/systemd"
 
-cat > "${_RESUME_TEST_DIR}/uuid_map" <<'MAP'
+cat > "${ROOTS}/uuid_map" <<'MAP'
 aaaa-1111 /dev/sda1
 bbbb-2222 /dev/sda2
 MAP
@@ -148,24 +154,24 @@ infer_config_from_partition "/dev/sda2" "btrfs" || rc=$?
 
 assert_eq "Return code 0 (sufficient)" "0" "${rc}"
 assert_eq "FILESYSTEM btrfs" "btrfs" "${FILESYSTEM:-}"
-assert_eq "BTRFS_SUBVOLUMES" "yes" "${BTRFS_SUBVOLUMES:-}"
+assert_eq "BTRFS_SUBVOLUMES" "@:/:@home:/home" "${BTRFS_SUBVOLUMES:-}"
 assert_eq "GPU_VENDOR amd" "amd" "${GPU_VENDOR:-}"
 
-rm -rf "${_RESUME_TEST_DIR}"
+rm -rf "${ROOTS}"
 
 # ================================================================
 echo ""
 echo "=== Test 3: OpenRC system ==="
 
 clear_config_vars
-export _RESUME_TEST_DIR="$(mktemp -d)"
-export _INFER_UUID_MAP="${_RESUME_TEST_DIR}/uuid_map"
+export ROOTS="$(mktemp -d)"
+export UUID_MAP="${ROOTS}/uuid_map"
 
-local_root="${_RESUME_TEST_DIR}/mnt/sda2"
+local_root="${ROOTS}/mnt/sda2"
 mkdir -p "${local_root}/etc/portage/package.accept_keywords"
 mkdir -p "${local_root}/etc/conf.d"
 
-cat > "${_RESUME_TEST_DIR}/uuid_map" <<'MAP'
+cat > "${ROOTS}/uuid_map" <<'MAP'
 aaaa-1111 /dev/sda1
 bbbb-2222 /dev/sda2
 MAP
@@ -196,21 +202,21 @@ assert_eq "KEYMAP openrc" "us" "${KEYMAP:-}"
 assert_eq "GPU_VENDOR intel" "intel" "${GPU_VENDOR:-}"
 assert_eq "KERNEL_TYPE genkernel" "genkernel" "${KERNEL_TYPE:-}"
 
-rm -rf "${_RESUME_TEST_DIR}"
+rm -rf "${ROOTS}"
 
 # ================================================================
 echo ""
 echo "=== Test 4: Dual-boot (ESP on different disk) ==="
 
 clear_config_vars
-export _RESUME_TEST_DIR="$(mktemp -d)"
-export _INFER_UUID_MAP="${_RESUME_TEST_DIR}/uuid_map"
+export ROOTS="$(mktemp -d)"
+export UUID_MAP="${ROOTS}/uuid_map"
 
-local_root="${_RESUME_TEST_DIR}/mnt/sdb2"
+local_root="${ROOTS}/mnt/sdb2"
 mkdir -p "${local_root}/etc/portage"
 mkdir -p "${local_root}/etc/systemd"
 
-cat > "${_RESUME_TEST_DIR}/uuid_map" <<'MAP'
+cat > "${ROOTS}/uuid_map" <<'MAP'
 aaaa-1111 /dev/sda1
 bbbb-2222 /dev/sdb2
 MAP
@@ -233,17 +239,17 @@ assert_eq "ESP_PARTITION different disk" "/dev/sda1" "${ESP_PARTITION:-}"
 assert_eq "PARTITION_SCHEME dual-boot" "dual-boot" "${PARTITION_SCHEME:-}"
 assert_eq "ESP_REUSE" "yes" "${ESP_REUSE:-}"
 
-rm -rf "${_RESUME_TEST_DIR}"
+rm -rf "${ROOTS}"
 
 # ================================================================
 echo ""
 echo "=== Test 5: Missing fstab → insufficient (no ESP) ==="
 
 clear_config_vars
-export _RESUME_TEST_DIR="$(mktemp -d)"
-unset _INFER_UUID_MAP
+export ROOTS="$(mktemp -d)"
+unset UUID_MAP
 
-local_root="${_RESUME_TEST_DIR}/mnt/sda2"
+local_root="${ROOTS}/mnt/sda2"
 mkdir -p "${local_root}/etc/portage"
 
 cat > "${local_root}/etc/portage/make.conf" <<'MAKECONF'
@@ -257,21 +263,21 @@ assert_eq "Return code 1 (insufficient — no fstab)" "1" "${rc}"
 assert_eq "ROOT_PARTITION still set from args" "/dev/sda2" "${ROOT_PARTITION:-}"
 assert_eq "ESP_PARTITION empty" "" "${ESP_PARTITION:-}"
 
-rm -rf "${_RESUME_TEST_DIR}"
+rm -rf "${ROOTS}"
 
 # ================================================================
 echo ""
 echo "=== Test 6: NVMe partition → correct TARGET_DISK ==="
 
 clear_config_vars
-export _RESUME_TEST_DIR="$(mktemp -d)"
-export _INFER_UUID_MAP="${_RESUME_TEST_DIR}/uuid_map"
+export ROOTS="$(mktemp -d)"
+export UUID_MAP="${ROOTS}/uuid_map"
 
-local_root="${_RESUME_TEST_DIR}/mnt/nvme0n1p2"
+local_root="${ROOTS}/mnt/nvme0n1p2"
 mkdir -p "${local_root}/etc/portage"
 mkdir -p "${local_root}/etc/systemd"
 
-cat > "${_RESUME_TEST_DIR}/uuid_map" <<'MAP'
+cat > "${ROOTS}/uuid_map" <<'MAP'
 aaaa-1111 /dev/nvme0n1p1
 bbbb-2222 /dev/nvme0n1p2
 MAP
@@ -292,22 +298,22 @@ assert_eq "Return code 0" "0" "${rc}"
 assert_eq "TARGET_DISK nvme" "/dev/nvme0n1" "${TARGET_DISK:-}"
 assert_eq "ROOT_PARTITION nvme" "/dev/nvme0n1p2" "${ROOT_PARTITION:-}"
 
-rm -rf "${_RESUME_TEST_DIR}"
+rm -rf "${ROOTS}"
 
 # ================================================================
 echo ""
 echo "=== Test 7: GURU + Noctalia detection ==="
 
 clear_config_vars
-export _RESUME_TEST_DIR="$(mktemp -d)"
-export _INFER_UUID_MAP="${_RESUME_TEST_DIR}/uuid_map"
+export ROOTS="$(mktemp -d)"
+export UUID_MAP="${ROOTS}/uuid_map"
 
-local_root="${_RESUME_TEST_DIR}/mnt/sda2"
+local_root="${ROOTS}/mnt/sda2"
 mkdir -p "${local_root}/etc/portage/package.accept_keywords"
 mkdir -p "${local_root}/etc/portage/repos.conf"
 mkdir -p "${local_root}/etc/systemd"
 
-cat > "${_RESUME_TEST_DIR}/uuid_map" <<'MAP'
+cat > "${ROOTS}/uuid_map" <<'MAP'
 aaaa-1111 /dev/sda1
 bbbb-2222 /dev/sda2
 MAP
@@ -338,21 +344,21 @@ assert_eq "Return code 0" "0" "${rc}"
 assert_eq "ENABLE_GURU" "yes" "${ENABLE_GURU:-}"
 assert_eq "ENABLE_NOCTALIA" "yes" "${ENABLE_NOCTALIA:-}"
 
-rm -rf "${_RESUME_TEST_DIR}"
+rm -rf "${ROOTS}"
 
 # ================================================================
 echo ""
 echo "=== Test 8: Init system fallback (no make.conf USE) ==="
 
 clear_config_vars
-export _RESUME_TEST_DIR="$(mktemp -d)"
-export _INFER_UUID_MAP="${_RESUME_TEST_DIR}/uuid_map"
+export ROOTS="$(mktemp -d)"
+export UUID_MAP="${ROOTS}/uuid_map"
 
-local_root="${_RESUME_TEST_DIR}/mnt/sda2"
+local_root="${ROOTS}/mnt/sda2"
 mkdir -p "${local_root}/etc/portage"
 mkdir -p "${local_root}/etc/conf.d"
 
-cat > "${_RESUME_TEST_DIR}/uuid_map" <<'MAP'
+cat > "${ROOTS}/uuid_map" <<'MAP'
 aaaa-1111 /dev/sda1
 bbbb-2222 /dev/sda2
 MAP
@@ -378,7 +384,7 @@ assert_eq "Return code 0" "0" "${rc}"
 assert_eq "INIT_SYSTEM fallback openrc" "openrc" "${INIT_SYSTEM:-}"
 assert_eq "SWAP_TYPE none (no swap detected)" "none" "${SWAP_TYPE:-}"
 
-rm -rf "${_RESUME_TEST_DIR}"
+rm -rf "${ROOTS}"
 
 # ================================================================
 echo ""
@@ -394,13 +400,13 @@ echo ""
 echo "=== Test 10: Hybrid GPU inference from VIDEO_CARDS ==="
 
 clear_config_vars
-export _RESUME_TEST_DIR="$(mktemp -d)"
-export _INFER_UUID_MAP="${_RESUME_TEST_DIR}/uuid_map"
+export ROOTS="$(mktemp -d)"
+export UUID_MAP="${ROOTS}/uuid_map"
 
-local_root="${_RESUME_TEST_DIR}/mnt/sda2"
+local_root="${ROOTS}/mnt/sda2"
 mkdir -p "${local_root}/etc/portage"
 
-cat > "${_RESUME_TEST_DIR}/uuid_map" <<'MAP'
+cat > "${ROOTS}/uuid_map" <<'MAP'
 aaaa-1111 /dev/sda1
 bbbb-2222 /dev/sda2
 MAP
@@ -425,9 +431,9 @@ assert_eq "IGPU_VENDOR from VIDEO_CARDS" "intel" "${IGPU_VENDOR:-}"
 assert_eq "DGPU_VENDOR from VIDEO_CARDS" "nvidia" "${DGPU_VENDOR:-}"
 assert_eq "GPU_VENDOR = dGPU vendor" "nvidia" "${GPU_VENDOR:-}"
 
-rm -rf "${_RESUME_TEST_DIR}"
+rm -rf "${ROOTS}"
 
-unset _RESUME_TEST_DIR _INFER_UUID_MAP
+unset ROOTS UUID_MAP
 
 # ================================================================
 echo ""

@@ -248,7 +248,6 @@ układ=[@:/]" "$(_btrfs_mounts 1)"
 _inferred() {
     (
         unset BTRFS_SUBVOLUMES
-        export _INFER_UUID_MAP="${TEST_TMPDIR}/uuid_map"; : > "${_INFER_UUID_MAP}"
         mkdir -p "${TEST_TMPDIR}/inst/etc"
         echo "/dev/fake2  /  btrfs  $1  0 1" > "${TEST_TMPDIR}/inst/etc/fstab"
         _infer_from_fstab "${TEST_TMPDIR}/inst" >/dev/null 2>&1 || true
@@ -265,7 +264,7 @@ _remounted() {
         DRY_RUN=0 FILESYSTEM=btrfs ROOT_PARTITION=/dev/fake2 ESP_PARTITION=/dev/fake1 SWAP_TYPE=zram
         BTRFS_SUBVOLUMES=""
         mountpoint() { return 0; }
-        eval "findmnt() { echo 'rw,noatime,subvolid=256,subvol=$1'; }"
+        eval "findmnt() { case \"\$*\" in *SOURCE*) echo '/dev/fake2[$1]' ;; *) echo 'rw,noatime,subvolid=256,subvol=$1' ;; esac; }"
         mount() { :; }
         mount_filesystems >/dev/null 2>&1
         echo "[${BTRFS_SUBVOLUMES}]"
