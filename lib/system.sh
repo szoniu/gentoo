@@ -107,7 +107,8 @@ KMEOF
 generate_fstab() {
     einfo "Generating /etc/fstab..."
 
-    local fstab="/etc/fstab"
+    # FSTAB_ROOT is empty in production; tests write elsewhere
+    local fstab="${FSTAB_ROOT:-}/etc/fstab"
     local fs="${FILESYSTEM:-ext4}"
 
     {
@@ -122,7 +123,11 @@ generate_fstab() {
         if [[ -n "${root_uuid}" ]]; then
             case "${fs}" in
                 btrfs)
-                    echo "UUID=${root_uuid}   /             btrfs   subvol=@,compress=zstd,noatime,defaults  0 1"
+                    local root_opts="compress=zstd,noatime,defaults"
+                    if btrfs_root_on_subvolume; then
+                        root_opts="subvol=@,${root_opts}"
+                    fi
+                    echo "UUID=${root_uuid}   /             btrfs   ${root_opts}  0 1"
                     # Additional subvolumes
                     if [[ -n "${BTRFS_SUBVOLUMES:-}" ]]; then
                         local IFS=':'

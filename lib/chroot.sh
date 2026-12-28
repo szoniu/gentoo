@@ -134,7 +134,10 @@ copy_installer_to_chroot() {
         rm -rf "${dest}/.git" 2>/dev/null || true
     fi
     # Copy config file
-    cp "${CONFIG_FILE}" "${dest}/$(basename "${CONFIG_FILE}")"
+    # Write the CURRENT config, not a copy of CONFIG_FILE: the wizard saved that
+    # one before partitioning, and config_load in the chroot would roll back
+    # whatever the disk phase has settled since.
+    config_save "${dest}/$(basename "${CONFIG_FILE}")"
 
     # Ensure scripts are executable
     chmod +x "${dest}/install.sh" "${dest}/configure.sh"

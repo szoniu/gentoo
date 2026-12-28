@@ -726,7 +726,7 @@ _configure_dracut_root() {
 
     # Btrfs with subvolumes: kernel needs to know which subvolume is root.
     # Default layout uses @ as the root subvolume (matches BTRFS_SUBVOLUMES preset).
-    if [[ "${fs}" == "btrfs" ]]; then
+    if btrfs_root_on_subvolume; then
         local root_subvol="@"
         if [[ -n "${BTRFS_SUBVOLUMES:-}" ]]; then
             # Parse BTRFS_SUBVOLUMES (format: "subvol1:mount1:subvol2:mount2:...")
