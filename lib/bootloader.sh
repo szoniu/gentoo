@@ -399,7 +399,7 @@ _verify_grub_config() {
     ewarn "A system on btrfs is left out on purpose, it could be hibernated. Shut it down properly, then run in Gentoo: grub-mkconfig -o /boot/grub/grub.cfg"
 
     # Nobody there to answer; it is in the log
-    [[ "${NON_INTERACTIVE:-0}" != "1" ]] || return 0
+    [[ "${NON_INTERACTIVE:-0}" != "1" && "${_NOBODY_ANSWERS:-0}" != "1" ]] || return 0
 
     # Interactive recovery menu
     if command -v "${DIALOG_CMD:-dialog}" &>/dev/null; then

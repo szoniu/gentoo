@@ -332,10 +332,11 @@ run_chroot_phase() {
         _do_chroot_phases
     else
         # Re-invoke ourselves inside chroot
-        local -a args=()
-        if [[ "${NON_INTERACTIVE:-0}" == "1" ]]; then args+=(--non-interactive); fi
+        # Only for menus that would wait for ever. --non-interactive itself is not passed on:
+        # there it would end the installation over any optional package.
+        export _NOBODY_ANSWERS="${NON_INTERACTIVE:-0}"
         chroot_exec "${CHROOT_INSTALLER_DIR}/install.sh" __chroot_phase \
-            --config "${CHROOT_INSTALLER_DIR}/$(basename "${CONFIG_FILE}")" "${args[@]}"
+            --config "${CHROOT_INSTALLER_DIR}/$(basename "${CONFIG_FILE}")"
     fi
 }
 

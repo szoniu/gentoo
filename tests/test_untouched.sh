@@ -242,11 +242,15 @@ _mount_other_oses_for_osprober >/dev/null 2>&1; echo mkconfig >> "${T}/lock-log"
 assert_eq "no btrfs of somebody else can be written to meanwhile, also one with data only" "--setro /dev/data|mkconfig|--setrw /dev/data" "$(paste -sd'|' - < "${T}/lock-log")"
 eval "${_saved/declare -A/declare -gA}"; unset -f lsblk; source "${T}/stubs.sh"; _device_in_use() { return 1; }; ROOT_PARTITION=""
 mount() { echo 1 > "${T}/is-mounted"; }; umount() { rm -f "${T}/is-mounted"; }; findmnt() { [[ -e "${T}/is-mounted" ]]; }
-assert_eq "the chroot phase knows that nobody answers" "1" "$(sed -n '/^run_chroot_phase()/,/^}/p' "${SCRIPT_DIR}/install.sh" | grep -c 'then args+=(--non-interactive); fi')"
+assert_eq "the chroot phase knows that nobody answers, and is not made strict by it" "1 0" \
+    "$( { sed -n '/^run_chroot_phase()/,/^}/p' "${SCRIPT_DIR}/install.sh"; echo 'chroot_exec() { echo "${_NOBODY_ANSWERS} $(printenv _NOBODY_ANSWERS) $*"; }; CHROOT_INSTALLER_DIR=/x CONFIG_FILE=/c NON_INTERACTIVE=1 _IN_CHROOT=0; run_chroot_phase'; } | bash | awk '{ print $2, ($0 ~ /non-interactive/) }')"
+_menu() { ( NON_INTERACTIVE=0; _GRUB_CFG_FILE="${T}/grub.cfg"; echo "menuentry Gentoo" > "${_GRUB_CFG_FILE}"; DETECTED_OSES=([/dev/x1]="Fedora"); get_uuid() { :; }; DIALOG_CMD=true; dialog_menu() { echo asked >> "${T}/asked"; echo continue; }
+            : > "${T}/asked"; eval "$1"; _verify_grub_config >/dev/null 2>&1; wc -l < "${T}/asked" ); }
+assert_eq "…so a missing entry does not wait for an answer" "1 0" "$(_menu '') $(_menu '_NOBODY_ANSWERS=1')"
 blkid() { return 2; }; _fresh; _mount_other_oses_for_osprober >/dev/null 2>&1
 assert_eq "a filesystem nobody can name is not mounted" "0 gone" "${#_OSPROBER_MOUNTS[@]} $([[ -e "${T}/is-mounted" ]] && echo mounted || echo gone)"
 assert_eq "unattended: a missing entry is a warning, not a menu nobody answers" "1" \
-    "$(sed -n '/^_verify_grub_config()/,/^}/p' "${LIB_DIR}/bootloader.sh" | grep -B3 'Interactive recovery menu' | grep -c 'NON_INTERACTIVE:-0}" != "1" \]\] || return 0')"
+    "$(sed -n '/^_verify_grub_config()/,/^}/p' "${LIB_DIR}/bootloader.sh" | grep -B3 'Interactive recovery menu' | grep -c 'NON_INTERACTIVE:-0}" != "1" .*|| return 0')"
 unset -f mount umount findmnt _device_in_use; source "${T}/stubs.sh"; source "${LIB_DIR}/utils.sh"
 unset -f mkdir rmdir blkid
 
