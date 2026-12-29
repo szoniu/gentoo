@@ -507,9 +507,8 @@ T2EOF
         rm -rf /var/cache/distfiles/* 2>/dev/null || true
     fi
 
-    # Clean up
-    checkpoint_clear
-    rm -f /tmp/gentoo-installer.conf
+    # Checkpoints and the config stay for now: without them a crash here would leave a
+    # finished system that the next run formats. See _do_chroot_phases.
 
     einfo "System finalization complete"
 }

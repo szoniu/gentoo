@@ -533,6 +533,8 @@ _do_chroot_phases() {
         system_finalize
         maybe_exec 'after_finalize'
         checkpoint_set "finalize"
+        # Only now: `finalize` says that this system is finished. The config carries hashes.
+        rm -f "${CONFIG_ON_TARGET}"
     else
         einfo "Skipping finalization (checkpoint reached)"
     fi
