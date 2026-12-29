@@ -249,6 +249,7 @@ bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane
 bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (51 assertions)
 bash tests/test_preflight.sh      # Sieć i DNS bez pinga, flaga dbus dla NetworkManagera (11 assertions)
 bash tests/test_users.sh          # Faza kont, także uruchomiona drugi raz (2 assertions)
+bash tests/test_efi_entry.sh      # Wpis UEFI dla tej partycji, także po wcześniejszej instalacji (7 assertions)
 bash tests/test_multiboot.sh     # Multi-boot: detekcja OS-ów, LUKS/LVM, wykluczenia EFI, nośnik live (dm/loop), pomijanie ESP nośnika, czyszczenie po wipe (67 assertions)
 bash tests/test_infer_config.sh  # Config inference from installed system (59 assertions)
 bash tests/test_hybrid_gpu.sh    # Hybrid GPU + ASUS ROG + recommendation (27 assertions)
@@ -312,6 +313,7 @@ Pojedynczy test = uruchom jego plik bezpośrednio (`bash tests/test_<x>.sh`). Ca
 - **DNS na Live ISO**: Live ISO może nie mieć skonfigurowanego DNS. `ensure_dns()` wpisuje `8.8.8.8` i `1.1.1.1`, gdy nazwy się nie rozwiązują, a sieć działa. Nie pyta pingiem (wiele sieci go odrzuca) i nigdy nie kończy instalatora: o braku sieci mówi `has_network`.
 - **Motyw dialog**: `data/dialogrc` ładowany przez `export DIALOGRC=` w `init_dialog()`. Whiptail ignoruje DIALOGRC. Gum używa `GUM_*` env vars.
 - **NIGDY `source /etc/profile` w instalatorze**: Skrypty `/etc/profile.d/` mogą odwoływać się do niezdefiniowanych zmiennych — `set -u` zabija skrypt mimo `|| true` (błąd ekspansji zachodzi PRZED wykonaniem komendy). Ponadto resetuje PATH (gum znika) i LANG. Sam `env-update` wystarczy.
+- **grub-install od 2.16 nie dodaje wpisu UEFI, gdy widzi stary o tej samej ścieżce**, choćby wskazywał partycję, której już nie ma: po ponownej instalacji na tym samym komputerze system nie wstawał, a instalator meldował sukces. Wpis rozpoznaje się po PARTUUID partycji ESP, nigdy po nazwie (`_ensure_efi_entry`, `_verify_efi_entries`).
 - **`stage3_extract` cleanup odmontowuje ESP**: Cleanup usuwał stare pliki przy retry, ale katalog `efi/` (mount point ESP) też był łapany przez `find`. Po ekstrakcji stage3 `grub-install --efi-directory=/efi` failował. Fix: cleanup pomija `efi`, ESP re-montowany po ekstrakcji; safety net w `_execute_chroot_phase()` re-montuje ESP przed chroot.
 - **`STAGE3_FILE` unbound przy resume**: Gdy `stage3_download` checkpoint przetrwa ale faza pominięta, `STAGE3_FILE` nie ustawione. `stage3_verify()`/`stage3_extract()` używają `_find_stage3_file()` (szuka `stage3-amd64-*.tar.xz` na MOUNTPOINT).
 - **`infer_config_from_partition`**: parsowanie make.conf single-line only (nie obsługuje backslash continuation). Układ btrfs z fstab zapisuje jako `@:/:@home:/home`.
