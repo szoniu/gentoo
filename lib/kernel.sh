@@ -792,8 +792,8 @@ kernel_install_genkernel() {
     if ls -d /var/db/pkg/sys-kernel/gentoo-kernel* &>/dev/null 2>&1; then
         ewarn "Removing previously-installed dist-kernel (switching to genkernel)"
         emerge --unmerge --quiet sys-kernel/gentoo-kernel-bin sys-kernel/gentoo-kernel &>/dev/null || true
-        rm -f /boot/vmlinuz-*-gentoo-dist /boot/initramfs-*-gentoo-dist* \
-              /boot/System.map-*-gentoo-dist /boot/config-*-gentoo-dist 2>/dev/null || true
+        # The names end in -gentoo-dist or -gentoo-dist-bin
+        rm -f /boot/{vmlinuz,kernel,initramfs,System.map,config}-*-gentoo-dist* 2>/dev/null || true
         rm -f /etc/dracut.conf.d/root.conf 2>/dev/null || true
     fi
 

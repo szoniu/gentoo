@@ -335,6 +335,15 @@ checkpoint_drop_from() {
     done
 }
 
+# kernel_images — The kernels in /boot of the system in directory $1 (empty: this one)
+# installkernel calls them kernel-<version>, others vmlinuz-<version>.
+kernel_images() {
+    local f
+    for f in "$1"/boot/vmlinuz-* "$1"/boot/kernel-*; do
+        if [[ -f "${f}" ]]; then echo "${f}"; fi
+    done
+}
+
 # checkpoint_validate — Check if a checkpoint's artifact actually exists
 # Returns 0 if checkpoint is valid, 1 if it should be re-run
 checkpoint_validate() {
@@ -355,11 +364,8 @@ checkpoint_validate() {
         chroot)
             [[ -f "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}/finalize" ]] ;;
         kernel)
-            # A vmlinuz must exist on the target...
-            if ! ls "${MOUNTPOINT}/boot/vmlinuz-"* &>/dev/null 2>&1 && \
-               ! ls /boot/vmlinuz-* &>/dev/null 2>&1; then
-                return 1
-            fi
+            # A kernel must exist on the target, not on the live system...
+            if [[ -z "$(kernel_images "${MOUNTPOINT}")" ]]; then return 1; fi
             # ...and it must be the kernel type the user wants *now*. The
             # checkpoint file records the type it was built for; if the user
             # switched (e.g. dist-kernel → genkernel on a re-run or --resume)

@@ -185,9 +185,10 @@ _sign_kernels() {
     local cert="${key_dir}/MOK.pem"
 
     local kernel
-    for kernel in /boot/vmlinuz-*; do
-        [[ -f "${kernel}" ]] || continue
-
+    local -a kernels
+    readarray -t kernels < <(kernel_images "")
+    if [[ ${#kernels[@]} -eq 0 ]]; then ewarn "No kernel in /boot to sign — Secure Boot will refuse to start it"; fi
+    for kernel in "${kernels[@]}"; do
         # Check if already signed
         if sbverify --cert "${cert}" "${kernel}" &>/dev/null; then
             einfo "Already signed: ${kernel}"
