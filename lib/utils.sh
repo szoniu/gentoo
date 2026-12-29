@@ -272,10 +272,15 @@ ensure_dns() {
     printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n' > /etc/resolv.conf
 }
 
-# has_network — Check basic network connectivity
+# has_network — ping first, then HTTPS: many networks drop ICMP, and virtual machines too
 has_network() {
-    ping -c 1 -W 3 gentoo.org &>/dev/null || \
-    ping -c 1 -W 3 google.com &>/dev/null
+    ping -c 1 -W 3 gentoo.org &>/dev/null && return 0
+    ping -c 1 -W 3 google.com &>/dev/null && return 0
+    if command -v curl &>/dev/null; then
+        curl -fsSL --max-time 5 -o /dev/null https://distfiles.gentoo.org/ &>/dev/null
+    else
+        wget -q -T 5 -O /dev/null https://distfiles.gentoo.org/ &>/dev/null
+    fi
 }
 
 # checkpoint_set — Mark a phase as completed
