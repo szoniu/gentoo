@@ -15,7 +15,7 @@ export _GENTOO_INSTALLER=1 SCRIPT_DIR LIB_DIR="${SCRIPT_DIR}/lib" TUI_DIR="${SCR
 export LOG_FILE="${T}/log" SKIPPED_LOG="${T}/skipped" CONFIG_FILE="${T}/conf" CHECKPOINT_DIR="${T}/cp" MOUNTPOINT="${T}/target"
 export DRY_RUN=0 NON_INTERACTIVE=1
 : > "${LOG_FILE}"
-for m in constants logging utils resume dialog config hardware disk; do source "${LIB_DIR}/${m}.sh"; done
+for m in constants logging utils resume dialog config hardware disk bootloader; do source "${LIB_DIR}/${m}.sh"; done
 source "${TUI_DIR}/disk_select.sh"
 
 PASS=0 FAIL=0
@@ -132,5 +132,49 @@ look() {
     echo ""; echo "Passed: ${PASS}"; echo "Failed: ${FAIL}"; [[ ${FAIL} -eq 0 ]]
 }
 
+# _two_disks — A btrfs on two disks with a log that was not replayed. LOOPS has both.
+_two_disks() {
+    local m="${T}/m" a="${T}/two-a.img" b="${T}/two-b.img" i
+    local -a live=(); LOOPS=()
+    mkdir -p "${m}"; truncate -s 400M "${a}.live" "${b}.live"
+    for i in "${a}" "${b}"; do live+=("$(losetup -f --show "${i}.live")"); done
+    mkfs.btrfs -qf "${live[@]}"; udevadm settle; mount "${live[0]}" "${m}"
+    _debian "${m}"
+    cp --sparse=always "${a}.live" "${a}"; cp --sparse=always "${b}.live" "${b}"
+    exec 7>&-; umount "${m}"; losetup -d "${live[0]}"; losetup -d "${live[1]}"; udevadm settle
+    btrfs device scan --forget 2>/dev/null || true; rm -f "${a}.live" "${b}.live"
+    for i in "${a}" "${b}"; do LOOPS+=("$(losetup -f --show "${i}")"); done
+    udevadm settle; btrfs device scan >/dev/null
+}
+_sums() { echo "$(sum "${LOOPS[0]}") $(sum "${LOOPS[1]}")"; }
+# As the os-prober of Gentoo does it (btrfs-subvolume-detection.patch)
+_as_osprober() { mkdir -p "${T}/prober"; mount -t btrfs -U "$(blkid -s UUID -o value "${LOOPS[0]}")" "${T}/prober" 2>/dev/null || return 0
+                 btrfs subvolume list "${T}/prober" >/dev/null 2>&1 || true; umount "${T}/prober"; }
+
+# prober — While os-prober runs nobody else's btrfs can be written to
+prober() {
+    local before; echo "== os-prober and a btrfs on two disks"
+    export _GRUB_DEFAULT_FILE="${T}/default-grub"; echo 'GRUB_DISABLE_OS_PROBER=false' > "${_GRUB_DEFAULT_FILE}"
+    export ROOT_PARTITION="" ESP_PARTITION="" WINDOWS_ESP=""; declare -gA DETECTED_OSES=()
+    _two_disks; before=$(_sums); _as_osprober
+    ok "without the lock it does write, so this can tell" yes "$([[ "$(_sums)" != "${before}" ]] && echo yes || echo no)"
+    gone; btrfs device scan --forget 2>/dev/null || true
+    # Known as a system: mounted by us if that works. Not known: only locked.
+    local known
+    for known in yes no; do
+        _two_disks; before=$(_sums); DETECTED_OSES=(); [[ "${known}" == no ]] || DETECTED_OSES=(["${LOOPS[0]}"]="Debian of Jan")
+        _mount_other_oses_for_osprober >/dev/null 2>&1
+        ok "known as a system: ${known}; both disks are locked" "1 1" "$(blockdev --getro "${LOOPS[0]}") $(blockdev --getro "${LOOPS[1]}")"
+        echo "  mounted by us: $(findmnt -nro TARGET "${LOOPS[0]}" || echo no)"
+        _as_osprober; _as_osprober
+        ok "…os-prober stays on" "GRUB_DISABLE_OS_PROBER=false" "$(cat "${_GRUB_DEFAULT_FILE}")"
+        _unmount_osprober_mounts
+        ok "…both are given back" "0 0" "$(blockdev --getro "${LOOPS[0]}") $(blockdev --getro "${LOOPS[1]}")"
+        ok "…and nothing was written to either" "${before}" "$(_sums)"
+        gone; btrfs device scan --forget 2>/dev/null || true
+    done
+}
+
 trap 'gone; rm -rf "${T}"' EXIT
+prober
 look
