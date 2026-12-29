@@ -349,6 +349,8 @@ checkpoint_validate() {
         portage_preconfig)
             [[ -f "${MOUNTPOINT}/etc/portage/make.conf" ]] ;;
         stage3_download|stage3_verify)
+            # stage3_extract deletes the tarball when it is done with it
+            if checkpoint_reached stage3_extract && checkpoint_validate stage3_extract; then return 0; fi
             ls "${MOUNTPOINT}"/stage3-*.tar.* &>/dev/null 2>&1 ;;
         chroot)
             [[ -f "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}/finalize" ]] ;;

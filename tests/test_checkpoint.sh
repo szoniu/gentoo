@@ -111,6 +111,19 @@ assert_eq "Idempotent migrate succeeds" "true" "$(checkpoint_reached "disks" && 
 rm -rf "${TEST_TMPDIR}"
 rm -f "${LOG_FILE}"
 
+echo "=== The stage3 tarball is gone after the extraction ==="
+# --resume took that for a missing download: fetched 0.9 GB again and left the file in
+# the root directory of the finished system.
+_stage3() {
+    ( CHECKPOINT_DIR="${TEST_TMPDIR}/st3"; MOUNTPOINT="${TEST_TMPDIR}/st3root"; rm -rf "${CHECKPOINT_DIR}" "${MOUNTPOINT}"; mkdir -p "${CHECKPOINT_DIR}" "${MOUNTPOINT}/etc"
+      for f in $1; do touch "${MOUNTPOINT}/${f}"; done; for c in $2; do touch "${CHECKPOINT_DIR}/${c}"; done
+      checkpoint_validate stage3_download && echo valid || echo again )
+}
+assert_eq "extracted: not downloaded again" "valid" "$(_stage3 etc/gentoo-release "stage3_download stage3_extract")"
+assert_eq "extraction cut off, the tarball is there: not downloaded again" "valid" "$(_stage3 "etc/gentoo-release stage3-amd64-x.tar.xz" stage3_download)"
+assert_eq "extraction cut off, no tarball: downloaded" "again" "$(_stage3 etc/gentoo-release stage3_download)"
+assert_eq "extracted by the checkpoint, but the system is not there: downloaded" "again" "$(_stage3 "" "stage3_download stage3_extract")"
+
 echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"
