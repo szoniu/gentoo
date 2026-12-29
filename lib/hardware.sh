@@ -4,6 +4,14 @@ source "${LIB_DIR}/protection.sh"
 
 # --- CPU Detection ---
 
+# read_cpu_flags — The flags alone, from any version of cpuid2cpuflags
+#
+# Since version 18 the line starts with "*/* " (for package.use). The slash ended the
+# sed below that writes make.conf, and with it every installation.
+read_cpu_flags() {
+    cpuid2cpuflags 2>/dev/null | sed -n 's/^.*CPU_FLAGS_X86:[[:space:]]*//p' || true
+}
+
 # detect_cpu — Detect CPU vendor, model name, core count, march flag
 detect_cpu() {
     CPU_VENDOR=$(grep -m1 'vendor_id' /proc/cpuinfo 2>/dev/null | awk -F': ' '{print $2}') || CPU_VENDOR="unknown"
@@ -13,7 +21,7 @@ detect_cpu() {
 
     # Try to get CPU flags
     if command -v cpuid2cpuflags &>/dev/null; then
-        CPU_FLAGS=$(cpuid2cpuflags 2>/dev/null | sed 's/CPU_FLAGS_X86: //') || CPU_FLAGS=""
+        CPU_FLAGS=$(read_cpu_flags)
     else
         CPU_FLAGS=""  # Will be detected in chroot
     fi
