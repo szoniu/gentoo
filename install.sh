@@ -86,6 +86,7 @@ cleanup() {
             chroot_teardown || true
         fi
     fi
+    release_all_untouched || true
     if [[ -n "${_DRY_DIR:-}" ]]; then rm -rf "${_DRY_DIR}"; fi
     if [[ -n "${_RESUME_DIR:-}" ]]; then rm -rf "${_RESUME_DIR}"; fi
     if [[ ${rc} -ne 0 ]]; then
@@ -103,6 +104,8 @@ _DRY_DIR=""
 # …and --resume what it has copied off the disk. Under the usual names in /tmp such
 # a copy outlived a refused resume, and the next run took it for its own progress.
 _RESUME_DIR=""
+# Partitions that are read-only while they are looked at: cleanup gives them back
+UNTOUCHED_LIST=$(mktemp "${TMPDIR:-/tmp}/gentoo-untouched.XXXXXX") || UNTOUCHED_LIST=""
 
 # --- Parse arguments ---
 MODE="full"
