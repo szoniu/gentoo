@@ -170,6 +170,8 @@ Dla btrfs dodaje `rootflags=subvol=@` (lub innego subvol jeśli `BTRFS_SUBVOLUME
 - `mount_filesystems` przerywa, gdy w `MOUNTPOINT` jest root innego dysku. `checkpoint_set` najpierw zrzuca dane na dysk (`sync -f`).
 - **btrfs: `subvol=@` przed top-level** (`_mount_installed_root`). Top-level montuje się zawsze, ale `/tmp` jest w `@`.
 - **`stage3_extract` sprząta dysk docelowy, ale `/tmp` zostawia:** są tam punkty kontrolne i konfiguracja, zapisane fazę wcześniej. Po rozpakowaniu woła `mount_filesystems`, bo sprzątanie odmontowuje `@home`, `@var-log` i `@snapshots`.
+- **„Nic nie znaleziono” wolno powiedzieć tylko wtedy, gdy naprawdę zajrzano wszędzie:** brak roota, `lsblk` albo `blkid`, partycja nie do zamontowania i zamknięty kontener mają własny komunikat (`RESUME_PROBLEM`, kod 3), bo tamten odsyła do nowej instalacji.
+- **Kto opróżnia dysk docelowy, kasuje też punkty faz, których praca właśnie zniknęła** (`checkpoint_drop_from stage3_extract`). Inaczej jądro i konta byłyby pominięte na pustym systemie. Przed `rm -rf` nic nie może być zamontowane pod spodem.
 - **Testy zaślepiają polecenia** (`lsblk`, `mount`, `findmnt`, `blkid`), nie funkcje instalatora, i w kodzie nie ma gałęzi „tylko dla testów”: osobna droga ukrywała błędy samego montowania.
 
 ### gum TUI backend
@@ -240,10 +242,10 @@ bash tests/test_hardware.sh      # CPU march + GPU database (32 assertions)
 bash tests/test_disk.sh          # Disk planning dry-run with sfdisk (21 assertions)
 bash tests/test_makeconf.sh      # make.conf generation (29 assertions)
 bash tests/test_checkpoint.sh    # Checkpoint validate + migrate (16 assertions)
-bash tests/test_resume.sh        # Wznowienie: skan, cudze i ukończone systemy, nazwy partycji po zmianie dysków (86 assertions)
-bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigdy (26 assertions)
-bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku (37 assertions)
-bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (33 assertions)
+bash tests/test_resume.sh        # Wznowienie: skan, cudze i ukończone systemy, nazwy partycji po zmianie dysków (105 assertions)
+bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigdy (27 assertions)
+bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku (44 assertions)
+bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (36 assertions)
 bash tests/test_multiboot.sh     # Multi-boot: detekcja OS-ów, LUKS/LVM, wykluczenia EFI, nośnik live (dm/loop), pomijanie ESP nośnika, czyszczenie po wipe (67 assertions)
 bash tests/test_infer_config.sh  # Config inference from installed system (59 assertions)
 bash tests/test_hybrid_gpu.sh    # Hybrid GPU + ASUS ROG + recommendation (27 assertions)
