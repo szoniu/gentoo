@@ -244,7 +244,7 @@ bash tests/test_makeconf.sh      # make.conf generation (35 assertions)
 bash tests/test_checkpoint.sh    # Checkpoint validate + migrate (16 assertions)
 bash tests/test_resume.sh        # Wznowienie: skan, cudze i ukończone systemy, nazwy partycji po zmianie dysków (105 assertions)
 bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigdy (27 assertions)
-bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku (44 assertions)
+bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku (45 assertions)
 bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (51 assertions)
 bash tests/test_preflight.sh      # Sieć i DNS bez pinga (9 assertions)
 bash tests/test_multiboot.sh     # Multi-boot: detekcja OS-ów, LUKS/LVM, wykluczenia EFI, nośnik live (dm/loop), pomijanie ESP nośnika, czyszczenie po wipe (67 assertions)
@@ -284,7 +284,7 @@ Pojedynczy test = uruchom jego plik bezpośrednio (`bash tests/test_<x>.sh`). Ca
 - **Interpolacja zmiennych w stringach innych języków**: Nie wstawiać zmiennych bashowych bezpośrednio w kod Pythona/Perla. Znaki specjalne mogą złamać składnię lub umożliwić injection. Przekazywać przez zmienne środowiskowe (`GENTOO_PW="${password}" python3 -c "...os.environ['GENTOO_PW']..."`).
 - **`grep -oP` (PCRE) niedostępny w stage3 Gentoo**: `grep` w stage3 jest skompilowany bez PCRE. Zawsze POSIX: `sed 's/.*\[//;s/\].*//'` zamiast `grep -oP '\[\K[^]]+'`.
 - **Gentoo `.DIGESTS` format**: Plik jest GPG clearsigned. Sekcja BLAKE2B jest PRZED SHA512. Parsowanie SHA512: `awk` z tracking sekcji (`/^# SHA512/ { in_sha512=1 }`), nie `grep | head -1` (złapie BLAKE2B).
-- **Checkpointy na dysku docelowym**: Po zamontowaniu migrowane z `/tmp` na `${MOUNTPOINT}/tmp/gentoo-installer-checkpoints/`. Reformatowanie dysku automatycznie kasuje checkpointy. Przy wznowieniu `checkpoint_validate()` weryfikuje artefakty przed pominięciem fazy.
+- **Checkpointy na dysku docelowym**: Po zamontowaniu migrowane z `/tmp` na `${MOUNTPOINT}/tmp/gentoo-installer-checkpoints/`. Reformatowanie dysku automatycznie kasuje checkpointy. Przy wznowieniu `checkpoint_validate()` weryfikuje artefakty przed pominięciem fazy. W chroocie ta sama zmienna przychodzi ze ścieżką gospodarza, więc `main` ustawia ją tam od nowa na `CHECKPOINT_DIR_SUFFIX`; bez tego punkty faz z chroota lądowały w `/mnt/gentoo/mnt/gentoo/tmp/…` i `--resume` ich nie widziało.
 - **stderr redirect a dialog UI**: Gdy stderr przekierowany do log file (`exec 2>>LOG`), `dialog` jest niewidoczny (pisze na stderr). `try()` musi tymczasowo przywrócić stderr (fd 4): `if { true >&4; } 2>/dev/null; then exec 2>&4; fi`.
 - **`dialog` brak w chroot stage3**: Świeży stage3 nie ma `dialog`. `try()` musi mieć text fallback (`read -r` z `/dev/tty`) zamiast `dialog_menu`. Sprawdzanie: `command -v "${DIALOG_CMD:-dialog}"`.
 - **Tworzenie usera/haseł MUSI być przed kernel/desktop**: `system_create_users` była w fazie `users` PO `desktop` (najdłuższa, najbardziej awaryjna faza). Gdy desktop padał, faza `users` nigdy nie ruszała → root z `*` (zablokowany), brak usera → **system bez logowania**. Zablokowało realny GPD Pocket 4. Fix: przeniesione do fazy `users` zaraz po `system_config`, przed `kernel`/`desktop`. Guard: gdy `ROOT_PASSWORD_HASH` puste (resume bez odzyskanych haseł — hashe nie są inferowalne) → `eerror` + NIE ustawia checkpointu `users` (retry zamiast cichego lockoutu). Recovery: Live USB → chroot → `passwd` + `useradd`.
