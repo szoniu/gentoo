@@ -984,7 +984,7 @@ unmount_filesystems() {
     fi
 
     # The swap file of an interrupted build lies on the target and keeps it busy
-    if declare -F cleanup_build_swap >/dev/null; then cleanup_build_swap; fi
+    if [[ -n "${BUILD_SWAP_FILE:-}" ]]; then swapoff "${BUILD_SWAP_FILE}" 2>/dev/null || true; fi
 
     # Unmount in reverse order — find all mounts under MOUNTPOINT
     local -a mounts

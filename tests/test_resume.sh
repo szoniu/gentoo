@@ -346,6 +346,22 @@ assert_eq "btrfs without subvolumes: none are created next to it" "btrfs []" "$(
 assert_eq "layout known from fstab: kept" "btrfs [@:/:@snapshots:/.snapshots]" \
     "$(_layout /dev/sdb2 btrfs "BTRFS_SUBVOLUMES=@:/:@snapshots:/.snapshots")"
 
+assert_eq "two paths that lead nowhere are not one device" "no" "$(same_device /no/such/a /no/such/b && echo yes || echo no)"
+
+echo "=== Checkpoints that failed validation do not come back from the disk ==="
+_migrated() {
+    ( MOUNTPOINT="${T}/target"; rm -rf "${MOUNTPOINT}"; mkdir -p "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"; rm -rf "${CHECKPOINT_DIR}"; mkdir -p "${CHECKPOINT_DIR}"
+      touch "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"/{disks,users,desktop}; for c in "$@"; do touch "${CHECKPOINT_DIR}/${c}"; done
+      checkpoint_migrate_to_target >/dev/null 2>&1; echo "$(command ls "${CHECKPOINT_DIR}" | paste -sd' ' -) in ${CHECKPOINT_DIR#"${T}"}" )
+}
+assert_eq "only what was left after validation" "disks users in /target${CHECKPOINT_DIR_SUFFIX}" "$(_migrated disks users)"
+assert_eq "also when nothing was" " in /target${CHECKPOINT_DIR_SUFFIX}" "$(_migrated)"
+
+_refreshed() { ( DETECTED_OSES_SERIALIZED="/dev/sda3=Windows"; ensure_live_medium_detected() { :; }; eval "detect_esp() { LINUX_EFI_LOADERS='$1'; }"
+    detect_installed_oses() { declare -gA DETECTED_OSES=(); }; refresh_detected_oses >/dev/null 2>&1; echo "${LINUX_DETECTED}" ); }
+assert_eq "another Linux known only by its boot loader is still there after --resume" "1" "$(_refreshed fedora)"
+assert_eq "…and none is made up" "0" "$(_refreshed "")"
+
 echo "=== Partition names ==="
 for p in "/dev/sda2 /dev/sda" "/dev/sdp1 /dev/sdp" "/dev/nvme0n1p3 /dev/nvme0n1" "/dev/nvme0n1 /dev/nvme0n1" \
          "/dev/mmcblk0p1 /dev/mmcblk0" "/dev/mmcblk0 /dev/mmcblk0" "/dev/loop0p2 /dev/loop0" "/dev/nbd1p2 /dev/nbd1" \

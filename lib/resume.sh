@@ -352,6 +352,8 @@ refresh_detected_oses() {
         unset "DETECTED_OSES[${RESUME_FOUND_PARTITION}]"
         serialize_detected_oses
         LINUX_DETECTED=0
+        # A Linux seen only by its boot loader on the ESP is not on the list
+        if [[ -n "${LINUX_EFI_LOADERS:-}" ]]; then LINUX_DETECTED=1; fi
     fi
     deserialize_detected_oses
 }
