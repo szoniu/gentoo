@@ -249,10 +249,20 @@ blkid() { echo btrfs; }; mount() { :; }; umount() { echo "umount $1" >> "${T}/lo
 _mount_other_oses_for_osprober >/dev/null 2>&1; _during=$(cat "${T}/ro"); release_all_untouched
 assert_eq "…and what Ctrl+C leaves is unmounted and given back" "1 umount /mnt/osprober-data 0" "${_during} $(grep osprober-data "${T}/lock-log") $(cat "${T}/ro")"
 unset UNTOUCHED_LIST
+# Two disks of one btrfs: once the first is mounted, sysfs calls the second one used
+: > "${T}/lock-log"; rm -f "${T}/is-mounted"; lsblk() { printf '%s\n' '/dev/data btrfs' '/dev/data2 btrfs'; }; mount() { : > "${T}/is-mounted"; }; umount() { rm -f "${T}/is-mounted"; }
+_device_in_use() { [[ "$1" == /dev/data2 && -e "${T}/is-mounted" ]]; }; blockdev() { if [[ "$1" == --getro ]]; then echo 0; else echo "$1 $2" >> "${T}/lock-log"; fi; }
+_mount_other_oses_for_osprober >/dev/null 2>&1
+assert_eq "the second disk of a btrfs we have mounted is locked as well" "1" "$(grep -c '^--setro /dev/data2$' "${T}/lock-log" || true)"; _unmount_osprober_mounts
+assert_eq "…and given back" "1" "$(grep -c '^--setrw /dev/data2$' "${T}/lock-log" || true)"; _device_in_use() { [[ "$1" == /dev/used ]]; }
 # No lock, no os-prober
 _GRUB_DEFAULT_FILE="${T}/default-grub"; DETECTED_OSES=()
 _prober() { echo 'GRUB_DISABLE_OS_PROBER=false' > "${_GRUB_DEFAULT_FILE}"; ( eval "$1"; _mount_other_oses_for_osprober ) >/dev/null 2>&1; cut -d= -f2 "${_GRUB_DEFAULT_FILE}"; }
 assert_eq "what cannot be locked: os-prober does not run" "false true true true" "$(_prober '') $(_prober 'blockdev() { [[ "$1" == --getro ]] && echo 0; }') $(_prober 'blockdev() { return 1; }') $(_prober 'lsblk() { return 1; }')"
+# …for this run only: the next try and the finished system look again
+_again() { echo 'GRUB_DISABLE_OS_PROBER=false' > "${_GRUB_DEFAULT_FILE}"; ( blockdev() { return 1; }; _mount_other_oses_for_osprober; eval "$1"; cut -d= -f2 "${_GRUB_DEFAULT_FILE}" >&3 ) 3>&1 >/dev/null 2>&1; }
+assert_eq "…but afterwards it does, and so does the next try" "false false true" \
+    "$(_again _unmount_osprober_mounts) $(_again 'blockdev() { if [[ "$1" == --getro ]]; then echo 0; fi; }; _mount_other_oses_for_osprober') $(_again _mount_other_oses_for_osprober)"
 eval "${_saved/declare -A/declare -gA}"; lsblk() { :; }; source "${T}/stubs.sh"; _device_in_use() { return 1; }; ROOT_PARTITION=""
 mount() { echo 1 > "${T}/is-mounted"; }; umount() { rm -f "${T}/is-mounted"; }; findmnt() { [[ -e "${T}/is-mounted" ]]; }
 assert_eq "the chroot phase knows that nobody answers, and is not made strict by it" "1 0" \

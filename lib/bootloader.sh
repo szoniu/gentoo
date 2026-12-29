@@ -248,11 +248,11 @@ THEMEEOF
 # After the mounts: those have locked their partition themselves, with an entry cleanup can
 # unmount. Without a lock os-prober does not run at all.
 _lock_neighbours() {
-    local part fstype list failed=0
-    list=$(lsblk -lnpo PATH,FSTYPE 2>/dev/null) || failed=1
-    while read -r part fstype; do
-        [[ "${fstype}" == "btrfs" ]] || continue
-        if _device_in_use "${part}" || same_device "${part}" "${ROOT_PARTITION:-}"; then continue; fi
+    local part failed=0
+    # Not known which: _list_neighbours could not look
+    [[ "${_NEIGHBOURS}" != "unknown" ]] || failed=1
+    for part in ${_NEIGHBOURS}; do
+        [[ "${part}" != "unknown" ]] || continue
         case "$(blockdev --getro "${part}" 2>/dev/null)" in
             1) continue ;;
             0) ;;
@@ -261,11 +261,27 @@ _lock_neighbours() {
         if [[ -z "${UNTOUCHED_LIST:-}" ]]; then UNTOUCHED_LIST=$(mktemp "${TMPDIR:-/tmp}/gentoo-untouched.XXXXXX") || { failed=1; break; }; fi
         echo "${part} osprober-lock" >> "${UNTOUCHED_LIST}"
         blockdev --setro "${part}" 2>/dev/null || failed=1
-    done <<< "${list}"
+    done
     [[ ${failed} -ne 0 ]] || return 0
-    ewarn "Other partitions cannot be protected, so other systems are not looked for (GRUB_DISABLE_OS_PROBER in /etc/default/grub)"
+    ewarn "Other partitions cannot be protected, so the installer does not look for other systems"
+    # Only for our own runs: _unmount_osprober_mounts turns it on again
+    _OSPROBER_OFF=1
     sed -i 's/^GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=true/' "${_GRUB_DEFAULT_FILE:-/etc/default/grub}" || \
         die "Other partitions cannot be protected from os-prober"
+}
+
+# _list_neighbours — Every btrfs of somebody else that nobody uses, into _NEIGHBOURS
+# Before the mounts: with one disk of a btrfs mounted by us the other one is "in use", too,
+# and the kernel would write through that.
+_list_neighbours() {
+    local part fstype list
+    _NEIGHBOURS=""
+    if ! list=$(lsblk -lnpo PATH,FSTYPE 2>/dev/null); then _NEIGHBOURS="unknown"; return 0; fi
+    while read -r part fstype; do
+        [[ "${fstype}" == "btrfs" ]] || continue
+        if _device_in_use "${part}" || same_device "${part}" "${ROOT_PARTITION:-}"; then continue; fi
+        _NEIGHBOURS+=" ${part}"
+    done <<< "${list}"
 }
 
 # _mount_other_oses_for_osprober — Temporarily mount detected OS partitions
@@ -275,6 +291,7 @@ _mount_other_oses_for_osprober() {
     if declare -p _OSPROBER_MOUNTS >/dev/null 2>&1; then _unmount_osprober_mounts; fi
     declare -ga _OSPROBER_MOUNTS=()
 
+    _list_neighbours
     # A btrfs with nothing but data has to be protected as well
     if [[ ${#DETECTED_OSES[@]} -eq 0 ]]; then _lock_neighbours; return 0; fi
 
@@ -322,6 +339,11 @@ _unmount_osprober_mounts() {
     done
     _OSPROBER_MOUNTS=()
     _unlock_untouched osprober-lock
+    if [[ "${_OSPROBER_OFF:-0}" == "1" ]]; then
+        sed -i 's/^GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=false/' "${_GRUB_DEFAULT_FILE:-/etc/default/grub}" || \
+            ewarn "Set GRUB_DISABLE_OS_PROBER=false in /etc/default/grub to have other systems in the menu"
+        _OSPROBER_OFF=0
+    fi
 }
 
 # _verify_grub_config — Check that grub.cfg contains entries for all detected OSes
