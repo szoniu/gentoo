@@ -119,10 +119,13 @@ _target() { rm -rf "${MOUNTPOINT}"; mkdir -p "${MOUNTPOINT}"/{tmp/gentoo-install
 _extract() {
     ( export PROC_MOUNTS="${T}/mounts"
       printf '%s\n' "/dev/zz2 ${MOUNTPOINT} btrfs rw 0 0" "/dev/zz2 ${MOUNTPOINT}/home btrfs rw 0 0" "/dev/zz1 ${MOUNTPOINT}/efi vfat rw 0 0" > "${PROC_MOUNTS}"
+      umount() { echo "umount ${*: -1}" >> "${T}/umounts"; [[ -n "${STUCK:-}" ]] || sed -i "\\| ${*: -1} |d" "${PROC_MOUNTS}"; }
       _find_stage3_file() { STAGE3_FILE="${MOUNTPOINT}/stage3-amd64-x.tar.xz"; }
       try() { echo "$1" >> "${T}/umounts"; }; mount_filesystems() { echo "mount_filesystems" >> "${T}/umounts"; }
       stage3_extract >/dev/null 2>&1 )
 }
+_target; STUCK=1 _extract || true
+assert_eq "something stays mounted: stop before deleting through it" "yes" "$([[ -e "${MOUNTPOINT}/usr/old" ]] && echo yes || echo no)"
 _target; _extract
 assert_eq "checkpoints and config are still there" "gentoo-installer-checkpoints/disks gentoo-installer.conf" \
     "$(cd "${MOUNTPOINT}/tmp" && find . -type f | sed 's|^\./||' | sort | paste -sd' ' -)"
@@ -140,6 +143,11 @@ assert_eq "nested first, the root last, nothing else" "umount ${MOUNTPOINT}/efi|
 _other_root() { ( mountpoint() { return 0; }; findmnt() { echo "/dev/zz7[/@]"; }; ROOT_PARTITION=/dev/zz2 FILESYSTEM=ext4; mount_filesystems ) 2>&1 || echo "CODE $?"; }
 assert_contains "a root of another disk left at the mount point is not taken for ours" "CODE 1" "$(_other_root)"
 assert_contains "…and it says which" "holds '/dev/zz7'" "$(_other_root)"
+
+echo "=== What is mounted, on a live system without findmnt ==="
+_no_findmnt() { ( command() { [[ "$*" == "-v findmnt" ]] && return 1; builtin command "$@"; }; export PROC_MOUNTS="${T}/mounts"
+    printf '%s\n' "tmpfs / tmpfs rw 0 0" "/dev/zz2 ${MOUNTPOINT} ext4 rw 0 0" > "${PROC_MOUNTS}"; _mounted_root_device ); }
+assert_eq "read from /proc/mounts" "/dev/zz2" "$(_no_findmnt)"
 
 echo "=== Wizard opened by --resume: disk screen (gentoo#25) ==="
 # _screen <answers...> — one pass; prints the questions, then the result

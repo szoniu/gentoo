@@ -162,6 +162,11 @@ stage3_extract() {
                 [[ -z "${m}" ]] && continue
                 umount -l "${m}" 2>/dev/null || true
             done
+            # rm goes through whatever is still mounted: a shared ESP, @home
+            if awk -v mp="${MOUNTPOINT}" '$2 ~ "^"mp"/" && $2 != mp"/efi" { found = 1 } END { exit !found }' "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null; then
+                die "Something under ${MOUNTPOINT} cannot be unmounted — nothing was deleted. Reboot the live system and run --resume."
+            fi
+
             find "${MOUNTPOINT}" -mindepth 1 -maxdepth 1 \
                 ! -name 'stage3-*' ! -name 'lost+found' ! -name 'efi' ! -name 'tmp' \
                 -exec rm -rf {} + 2>/dev/null || true

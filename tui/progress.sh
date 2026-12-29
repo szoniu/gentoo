@@ -67,7 +67,12 @@ _adopt_mounted_progress() {
     else
         same_device "$(whole_disk_of "${mounted}")" "${TARGET_DISK:-}" || return 1
     fi
+    # A finished system mounted there is not progress, and checkpoints from before the
+    # disks phase are none either
+    if [[ -e "${dir}/chroot" || -e "${dir}/finalize" ]]; then return 1; fi
+    local plain="${CHECKPOINT_DIR}"
     CHECKPOINT_DIR="${dir}"
+    if ! _past_disks_phase; then CHECKPOINT_DIR="${plain}"; return 1; fi
     export CHECKPOINT_DIR
 }
 
@@ -78,7 +83,7 @@ _detect_and_handle_resume() {
         # Checkpoints in /tmp are from a run that did not get to the disk, so there
         # is nothing to resume: later ones move to the disk being installed.
         rm -rf "${CHECKPOINT_DIR}"
-        _adopt_mounted_progress && _past_disks_phase || return 1
+        _adopt_mounted_progress || return 1
     fi
 
     # List completed checkpoints for display

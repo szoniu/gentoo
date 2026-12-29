@@ -120,6 +120,8 @@ assert_eq "…also when the disks checkpoint has gone missing" "mount stage3 chr
     "$(LEFT_CPS="preflight stage3_extract" _go install "" "${R}" root yes LEFT="${R}")"
 assert_eq "still mounted, the config does not name it: stop, not FORMAT" "STOP" "$(_go install "" "" root yes LEFT=/dev/x2)"
 assert_contains "…and points to --resume" "install.sh --resume" "$(cat "${T}/err")"
+assert_eq "a finished system mounted there is not progress: no question" "FORMAT mount stage3 chroot" \
+    "$(LEFT_CPS="preflight disks finalize" _go install "" "" root yes LEFT=/dev/x2)"
 assert_eq "start fresh: partitions" "FORMAT mount stage3 chroot" "$(_go install "" "" root no LEFT=/dev/x2)"
 # Another disk is chosen now. Nobody asks about the old one and nothing on it is
 # touched, so --resume can still find it.

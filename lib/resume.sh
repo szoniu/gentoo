@@ -210,6 +210,15 @@ try_resume_from_disk() {
     RESUME_FSTAB=""
     RESUME_PROBLEM=""
 
+    # Without them the scan sees no disks at all, and "nothing found" would be a lie
+    local tool
+    for tool in lsblk blkid; do
+        if ! command -v "${tool}" &>/dev/null; then
+            RESUME_PROBLEM="${tool} is not installed on this live system, so the disks cannot be examined. Install it and run --resume again."
+            return 3
+        fi
+    done
+
     einfo "Scanning partitions for previous installation data..."
 
     if _scan_filesystems; then _take_candidate || true; fi
@@ -326,6 +335,10 @@ rebase_on_found_partition() {
         return 1
     fi
 
+    if [[ -z "${ESP_PARTITION:-}" ]]; then
+        eerror "The config does not say which EFI System Partition the installation uses"
+        return 1
+    fi
     _rebase_partition ESP_PARTITION "${old_disk}" "${new_disk}" "${esp_uuid:-${ESP_UUID:-}}" || return 1
     if [[ "${SWAP_TYPE:-}" == "partition" ]]; then
         _rebase_partition SWAP_PARTITION "${old_disk}" "${new_disk}" "${swap_uuid:-${SWAP_UUID:-}}" || return 1
@@ -374,7 +387,8 @@ resume_disk() {
 
 # resuming_in_wizard — is the installation being continued, not replaced?
 resuming_in_wizard() {
-    [[ -n "${RESUME_FOUND_PARTITION:-}" && "${ROOT_PARTITION:-}" == "${RESUME_FOUND_PARTITION}" ]]
+    [[ -n "${RESUME_FOUND_PARTITION:-}" && "${ROOT_PARTITION:-}" == "${RESUME_FOUND_PARTITION}" ]] && \
+        same_device "$(resume_disk)" "${TARGET_DISK:-}"
 }
 
 # What was read from the installation, before any screen could change it
@@ -427,6 +441,18 @@ _btrfs_layout_on_disk() {
 # The filesystem screens know nothing about an existing installation.
 resume_keep_layout() {
     FILESYSTEM="${RESUME_FOUND_FSTYPE}"
+    # The same driver mounts both, and the installer knows only this name
+    if [[ "${FILESYSTEM}" == "ext3" ]]; then FILESYSTEM="ext4"; fi
+    # "Swap partition" chosen again in the wizard means the one that is there
+    if [[ "${SWAP_TYPE:-}" == "partition" && -z "${SWAP_PARTITION:-}" ]]; then
+        SWAP_PARTITION=$(lsblk -lnpo PATH,FSTYPE "$(resume_disk)" 2>/dev/null | awk '$2 == "swap" { print $1 }') || SWAP_PARTITION=""
+        if [[ -z "${SWAP_PARTITION}" || "${SWAP_PARTITION}" == *$'\n'* ]]; then
+            ewarn "No single swap partition on $(resume_disk) — going on without swap"
+            SWAP_PARTITION=""
+            SWAP_TYPE="none"
+        fi
+        export SWAP_PARTITION SWAP_TYPE
+    fi
     if [[ "${FILESYSTEM}" == "btrfs" ]]; then
         resume_recall BTRFS_SUBVOLUMES
         if [[ -z "${BTRFS_SUBVOLUMES+x}" ]]; then

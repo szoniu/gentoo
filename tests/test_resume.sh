@@ -320,8 +320,11 @@ _abandon() {
 }
 assert_eq "another disk: the old root is unmounted, a new installation in the usual places" \
     "unmount mode=full found= checkpoints= config=plain.conf" "$(_abandon)"
-_keeps() { ( RESUME_FOUND_PARTITION="$1" ROOT_PARTITION="$2"; resuming_in_wizard && echo resumes || echo new ); }
+assert_eq "no lsblk on the live system: a reason, not 'nothing found'" "3 lsblk is" \
+    "$( ( command() { [[ "$*" == "-v lsblk" ]] && return 1; builtin command "$@"; }; rc=0; try_resume_from_disk >/dev/null 2>&1 || rc=$?; echo "${rc} ${RESUME_PROBLEM:0:8}" ) )"
+_keeps() { ( RESUME_FOUND_PARTITION="$1" ROOT_PARTITION="$2" TARGET_DISK="${3:-/dev/sda}"; resuming_in_wizard && echo resumes || echo new ); }
 assert_eq "found partition kept" "resumes" "$(_keeps /dev/sda2 /dev/sda2)"
+assert_eq "the same root typed in for another disk" "new" "$(_keeps /dev/sda2 /dev/sda2 /dev/sdb)"
 assert_eq "another root chosen" "new" "$(_keeps /dev/sda2 "")"
 assert_eq "nothing was found" "new" "$(_keeps "" "")"
 # _layout <found partition> <its filesystem> [VAR=value known from the installation...]
@@ -362,6 +365,16 @@ _refreshed() { ( DETECTED_OSES_SERIALIZED="/dev/sda3=Windows"; ensure_live_mediu
     detect_installed_oses() { declare -gA DETECTED_OSES=(); }; refresh_detected_oses >/dev/null 2>&1; echo "${LINUX_DETECTED}" ); }
 assert_eq "another Linux known only by its boot loader is still there after --resume" "1" "$(_refreshed fedora)"
 assert_eq "…and none is made up" "0" "$(_refreshed "")"
+
+# _swap <swap partitions on the disk...> — "partition" chosen again in the wizard
+_swap() {
+    ( _reset; _disk sda "$@"; RESUME_FOUND_PARTITION=/dev/sda2 RESUME_FOUND_FSTYPE=ext3 SWAP_TYPE=partition SWAP_PARTITION=""; unset BTRFS_SUBVOLUMES
+      lsblk() { case "$*" in "-lnpo PATH,FSTYPE "*) awk '{ print $1, $3 }' "${TAB}" ;; -nsrpo*) echo "/dev/sda disk" ;; esac; }
+      resume_keep_layout >/dev/null 2>&1; echo "${SWAP_TYPE}:${SWAP_PARTITION} ${FILESYSTEM}" )
+}
+assert_eq "swap partition: the one that is there; ext3 goes under the name ext4" "partition:/dev/sda3 ext4" "$(_swap sda2:ext3:R1 sda3:swap:S1)"
+assert_eq "none there: no swap, and not a promise of one" "none: ext4" "$(_swap sda2:ext3:R1)"
+assert_eq "no ESP in the config: stop" "stop" "$(_rebase _same /dev/sda2 ESP_PARTITION=)"
 
 echo "=== Partition names ==="
 for p in "/dev/sda2 /dev/sda" "/dev/sdp1 /dev/sdp" "/dev/nvme0n1p3 /dev/nvme0n1" "/dev/nvme0n1 /dev/nvme0n1" \
