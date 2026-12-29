@@ -246,7 +246,7 @@ bash tests/test_resume.sh        # Wznowienie: skan, cudze i ukończone systemy,
 bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigdy (27 assertions)
 bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku (44 assertions)
 bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (51 assertions)
-bash tests/test_preflight.sh      # Sieć bez pinga, także po HTTPS (6 assertions)
+bash tests/test_preflight.sh      # Sieć i DNS bez pinga (9 assertions)
 bash tests/test_multiboot.sh     # Multi-boot: detekcja OS-ów, LUKS/LVM, wykluczenia EFI, nośnik live (dm/loop), pomijanie ESP nośnika, czyszczenie po wipe (67 assertions)
 bash tests/test_infer_config.sh  # Config inference from installed system (59 assertions)
 bash tests/test_hybrid_gpu.sh    # Hybrid GPU + ASUS ROG + recommendation (27 assertions)
@@ -307,7 +307,7 @@ Pojedynczy test = uruchom jego plik bezpośrednio (`bash tests/test_<x>.sh`). Ca
 - **Hostname validation**: Hostname trafia do `/etc/conf.d/hostname` (source'owany przez OpenRC) i `/etc/hosts`. Walidować regex RFC 1123: `^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`.
 - **`eval echo "~${user}"` → injection**: Zamiast tego `getent passwd "${user}" | cut -d: -f6`.
 - **`try_resume_from_disk()` zwraca 0/1/2/3, nie boolean**: Nie używać `if try_resume_from_disk` — zawsze `rc=0; try_resume_from_disk || rc=$?; case ${rc}`.
-- **DNS na Live ISO**: Live ISO może nie mieć skonfigurowanego DNS. `ensure_dns()` w preflight automatycznie dodaje `8.8.8.8` jeśli ping po IP działa ale po nazwie nie.
+- **DNS na Live ISO**: Live ISO może nie mieć skonfigurowanego DNS. `ensure_dns()` wpisuje `8.8.8.8` i `1.1.1.1`, gdy nazwy się nie rozwiązują, a sieć działa. Nie pyta pingiem (wiele sieci go odrzuca) i nigdy nie kończy instalatora: o braku sieci mówi `has_network`.
 - **Motyw dialog**: `data/dialogrc` ładowany przez `export DIALOGRC=` w `init_dialog()`. Whiptail ignoruje DIALOGRC. Gum używa `GUM_*` env vars.
 - **NIGDY `source /etc/profile` w instalatorze**: Skrypty `/etc/profile.d/` mogą odwoływać się do niezdefiniowanych zmiennych — `set -u` zabija skrypt mimo `|| true` (błąd ekspansji zachodzi PRZED wykonaniem komendy). Ponadto resetuje PATH (gum znika) i LANG. Sam `env-update` wystarczy.
 - **`stage3_extract` cleanup odmontowuje ESP**: Cleanup usuwał stare pliki przy retry, ale katalog `efi/` (mount point ESP) też był łapany przez `find`. Po ekstrakcji stage3 `grub-install --efi-directory=/efi` failował. Fix: cleanup pomija `efi`, ESP re-montowany po ekstrakcji; safety net w `_execute_chroot_phase()` re-montuje ESP przed chroot.

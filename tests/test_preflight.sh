@@ -31,6 +31,19 @@ assert_eq "ping dropped, there is only wget" 0 "$(_net 1 0 wget)"
 assert_eq "…with a time limit too" yes "$([[ "$(cat "${T}/asked")" == *"-T 5"*https://* ]] && echo yes || echo no)"
 assert_eq "nothing works" 1 "$(_net 1 1 curl)"
 
+echo "=== Nameservers ==="
+# _dns <names resolve> <port 53 of 8.8.8.8 answers> — exit code, then what was written
+_dns() {
+    local names="$1" raw="$2" rc=0; RESOLV_CONF="${T}/resolv.conf"; rm -f "${RESOLV_CONF}"
+    timeout() { if [[ "$2" == getent ]]; then return "${names}"; fi; return "${raw}"; }
+    ping() { return 1; }
+    ensure_dns > /dev/null 2>&1 || rc=$?
+    echo "${rc} $(head -1 "${RESOLV_CONF}" 2>/dev/null)"
+}
+assert_eq "names resolve, ping dropped: nothing to do" "0 " "$(_dns 0 1)"
+assert_eq "names do not resolve, the network is up: nameservers" "0 nameserver 8.8.8.8" "$(_dns 1 0)"
+assert_eq "no network: the installer goes on to say so" "0 " "$(_dns 1 1)"
+
 echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"

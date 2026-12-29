@@ -255,21 +255,23 @@ is_supported_arch() {
     esac
 }
 
-# ensure_dns — Add fallback nameserver if DNS resolution fails
+# ensure_dns — Write working nameservers when names do not resolve and the network is up
+#
+# Asks for names, not for ping: networks that drop ICMP looked like no network at all.
+# Never fails: under set -e that ended the installer with nothing but a warning in the
+# log. Whether there is a network is for has_network to say.
 ensure_dns() {
-    # Quick check — if DNS works, nothing to do
-    if ping -c 1 -W 2 gentoo.org &>/dev/null 2>&1 || \
-       ping -c 1 -W 2 google.com &>/dev/null 2>&1; then
-        return 0
-    fi
-    # DNS failed — check if network is up (raw IP works?)
-    if ! ping -c 1 -W 3 8.8.8.8 &>/dev/null; then
+    local name
+    for name in gentoo.org google.com; do
+        if timeout 5 getent hosts "${name}" &>/dev/null; then return 0; fi
+    done
+    if ! timeout 3 bash -c 'exec 3<>/dev/tcp/8.8.8.8/53' &>/dev/null && ! ping -c 1 -W 3 8.8.8.8 &>/dev/null; then
         ewarn "No network connectivity (even raw IP fails)"
-        return 1
+        return 0
     fi
     # Network up but DNS broken — force working resolv.conf
     ewarn "DNS resolution failed, writing fallback nameservers"
-    printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n' > /etc/resolv.conf
+    printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n' > "${RESOLV_CONF:-/etc/resolv.conf}"
 }
 
 # has_network — ping first, then HTTPS: many networks drop ICMP, and virtual machines too
