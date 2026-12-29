@@ -238,13 +238,62 @@ THEMEEOF
     einfo "GRUB graphical theme installed"
 }
 
+# _lock_neighbours — No btrfs of somebody else can be written to while os-prober runs
+#
+# The os-prober of Gentoo carries a patch that mounts every btrfs for writing, to list its
+# subvolumes (btrfs-subvolume-detection.patch, 1.85). Under a hibernated system that destroys
+# the filesystem. Locked, such a system can be missing from the menu; _verify_grub_config
+# says so, and grub-mkconfig in the finished system finds it.
+#
+# After the mounts: those have locked their partition themselves, with an entry cleanup can
+# unmount. Without a lock os-prober does not run at all.
+_lock_neighbours() {
+    local part failed=0
+    # Not known which: _list_neighbours could not look
+    [[ "${_NEIGHBOURS}" != "unknown" ]] || failed=1
+    for part in ${_NEIGHBOURS}; do
+        [[ "${part}" != "unknown" ]] || continue
+        case "$(blockdev --getro "${part}" 2>/dev/null)" in
+            1) continue ;;
+            0) ;;
+            *) failed=1; continue ;;
+        esac
+        if [[ -z "${UNTOUCHED_LIST:-}" ]]; then UNTOUCHED_LIST=$(mktemp "${TMPDIR:-/tmp}/gentoo-untouched.XXXXXX") || { failed=1; break; }; fi
+        echo "${part} osprober-lock" >> "${UNTOUCHED_LIST}"
+        blockdev --setro "${part}" 2>/dev/null || failed=1
+    done
+    [[ ${failed} -ne 0 ]] || return 0
+    ewarn "Other partitions cannot be protected, so the installer does not look for other systems"
+    # Only for our own runs: _unmount_osprober_mounts turns it on again
+    _OSPROBER_OFF=1
+    sed -i 's/^GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=true/' "${_GRUB_DEFAULT_FILE:-/etc/default/grub}" || \
+        die "Other partitions cannot be protected from os-prober"
+}
+
+# _list_neighbours — Every btrfs of somebody else that nobody uses, into _NEIGHBOURS
+# Before the mounts: with one disk of a btrfs mounted by us the other one is "in use", too,
+# and the kernel would write through that.
+_list_neighbours() {
+    local part fstype list
+    _NEIGHBOURS=""
+    if ! list=$(lsblk -lnpo PATH,FSTYPE 2>/dev/null); then _NEIGHBOURS="unknown"; return 0; fi
+    while read -r part fstype; do
+        [[ "${fstype}" == "btrfs" ]] || continue
+        if _device_in_use "${part}" || same_device "${part}" "${ROOT_PARTITION:-}"; then continue; fi
+        _NEIGHBOURS+=" ${part}"
+    done <<< "${list}"
+}
+
 # _mount_other_oses_for_osprober — Temporarily mount detected OS partitions
 # so os-prober can find them during grub-mkconfig
 _mount_other_oses_for_osprober() {
+    # From an earlier try: found mounted below, they would never be unmounted
+    if declare -p _OSPROBER_MOUNTS >/dev/null 2>&1; then _unmount_osprober_mounts; fi
     declare -ga _OSPROBER_MOUNTS=()
 
-    # Nothing to do if no other OSes detected
-    [[ ${#DETECTED_OSES[@]} -eq 0 ]] && return 0
+    _list_neighbours
+    # A btrfs with nothing but data has to be protected as well
+    if [[ ${#DETECTED_OSES[@]} -eq 0 ]]; then _lock_neighbours; return 0; fi
 
     einfo "Mounting other OS partitions for os-prober..."
 
@@ -265,23 +314,36 @@ _mount_other_oses_for_osprober() {
         local mpoint="/mnt/osprober-${partname}"
         mkdir -p "${mpoint}"
 
-        if mount -o ro "${part}" "${mpoint}" 2>/dev/null; then
+        # Without its filesystem nobody knows how to leave the journal alone
+        local fstype
+        fstype=$(blkid -s TYPE -o value "${part}" 2>/dev/null) || fstype=""
+        # The default subvolume of a btrfs, also with the system in another one: os-prober
+        # would write an entry for that without its subvolume, and it would not start. No
+        # entry and a warning (_verify_grub_config) is better.
+        if [[ -n "${fstype}" ]] && mount_untouched "${part}" "${fstype}" "${mpoint}"; then
             _OSPROBER_MOUNTS+=("${mpoint}")
             einfo "  Mounted ${part} at ${mpoint}"
         else
             rmdir "${mpoint}" 2>/dev/null || true
         fi
     done
+    _lock_neighbours
 }
 
 # _unmount_osprober_mounts — Clean up temporary os-prober mounts
 _unmount_osprober_mounts() {
     local mpoint
     for mpoint in "${_OSPROBER_MOUNTS[@]}"; do
-        umount "${mpoint}" 2>/dev/null || true
+        release_untouched "${mpoint}" || true
         rmdir "${mpoint}" 2>/dev/null || true
     done
     _OSPROBER_MOUNTS=()
+    _unlock_untouched osprober-lock
+    if [[ "${_OSPROBER_OFF:-0}" == "1" ]]; then
+        sed -i 's/^GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=false/' "${_GRUB_DEFAULT_FILE:-/etc/default/grub}" || \
+            ewarn "Set GRUB_DISABLE_OS_PROBER=false in /etc/default/grub to have other systems in the menu"
+        _OSPROBER_OFF=0
+    fi
 }
 
 # _verify_grub_config — Check that grub.cfg contains entries for all detected OSes
@@ -311,7 +373,7 @@ _verify_grub_config() {
         # install on an encrypted machine (the first word, "Encrypted", never
         # matches, and the container's UUID is not what os-prober would record).
         case "${os_name}" in
-            "Encrypted volume (LUKS)"*|"LVM physical volume"*)
+            "Encrypted volume (LUKS)"*|"LVM physical volume"*|"Unreadable filesystem"*)
                 einfo "Skipping GRUB verification for ${part} (${os_name%% —*}) — os-prober cannot read it"
                 skipped_containers=$(( skipped_containers + 1 ))
                 continue
@@ -349,7 +411,7 @@ _verify_grub_config() {
         if [[ ${skipped_containers} -gt 0 ]]; then
             # Do not claim completeness we did not check: an unopened container
             # is invisible to os-prober, so nothing was verified about it.
-            einfo "GRUB configuration verified — all readable OSes found (${skipped_containers} encrypted/LVM volume(s) not checked)"
+            einfo "GRUB configuration verified — all readable OSes found (${skipped_containers} encrypted, LVM or unreadable volume(s) not checked)"
             ewarn "Encrypted or LVM volumes will NOT appear in the GRUB menu until you unlock them and re-run grub-mkconfig"
         else
             einfo "GRUB configuration verified — all detected OSes found"
@@ -366,6 +428,10 @@ _verify_grub_config() {
 
     ewarn "GRUB may not have detected all operating systems:"
     ewarn "${missing_text}"
+    ewarn "A system on btrfs is left out on purpose, it could be hibernated. Shut it down properly, then run in Gentoo: grub-mkconfig -o /boot/grub/grub.cfg"
+
+    # Nobody there to answer; it is in the log
+    [[ "${NON_INTERACTIVE:-0}" != "1" && "${_NOBODY_ANSWERS:-0}" != "1" ]] || return 0
 
     # Interactive recovery menu
     if command -v "${DIALOG_CMD:-dialog}" &>/dev/null; then
