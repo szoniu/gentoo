@@ -303,8 +303,14 @@ rebase_on_found_partition() {
 
     # With the UUID of the root recorded, the name does not matter at all: an array
     # or a container opened by hand may be called differently today.
-    if [[ -z "${ROOT_UUID:-}" || "$(get_uuid "${found}" || true)" != "${ROOT_UUID}" ]] && \
-         ! _same_slot "${old}" "${found}"; then
+    # Without it (a config of an older installer) the partition number has to match.
+    local ours=1
+    if [[ -n "${ROOT_UUID:-}" ]]; then
+        [[ "$(get_uuid "${found}" || true)" == "${ROOT_UUID}" ]] || ours=0
+    else
+        _same_slot "${old}" "${found}" || ours=0
+    fi
+    if [[ ${ours} -eq 0 ]]; then
         eerror "The config says the root is '${old:-unset}', but the installation is on '${found}'"
         return 1
     fi

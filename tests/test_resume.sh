@@ -280,6 +280,7 @@ ln -sf /dev/null "${T}/by-label"
 assert_eq "a link in the config is the device it leads to" "ok" \
     "$(_same_slot "${T}/by-label" /dev/null && echo ok || echo stop)"
 assert_eq "a UUID that is not this one does not excuse a wrong number" "stop" "$(_rebase _moved /dev/sdb1 ROOT_UUID=R1)"
+assert_eq "…and the right number does not excuse a wrong UUID" "stop" "$(_rebase _moved /dev/sdb2 ROOT_UUID=R9)"
 
 echo "=== Dual-boot: the ESP is on another disk ==="
 # Was: ESP on sda, root on sdb. Now a USB stick took sda and both have moved.
