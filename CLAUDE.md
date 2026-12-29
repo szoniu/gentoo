@@ -244,7 +244,7 @@ bash tests/test_disk.sh          # Disk planning dry-run with sfdisk (21 asserti
 bash tests/test_makeconf.sh      # make.conf generation (35 assertions)
 bash tests/test_checkpoint.sh    # Checkpoint validate + migrate (26 assertions)
 bash tests/test_resume.sh        # Wznowienie: skan, cudze i ukończone systemy, nazwy partycji po zmianie dysków (105 assertions)
-bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigdy (55 assertions)
+bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigdy (60 assertions)
 bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku (45 assertions)
 bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (51 assertions)
 bash tests/test_preflight.sh      # Sieć i DNS bez pinga, flaga dbus dla NetworkManagera (13 assertions)

@@ -158,6 +158,14 @@ assert_eq "…a clean one: goes on" "FORMAT mount stage3 chroot" "$(HAS="" _used
 assert_eq "…any other installed system: the same" "STOP" "$(OS=etc/os-release _used manual)"
 assert_eq "…somebody's files: the same" "STOP" "$(OS=home/photos/1.jpg _used manual)"
 assert_eq "…a system kept in snapshots (openSUSE): the same" "STOP" "$(OS=.snapshots/1/snapshot _used manual)"
+assert_contains "…and it says what is there" "(.snapshots/1/snapshot)" "$(cat "${T}/err")"
+assert_eq "…a @home that is kept on purpose: goes on" "FORMAT mount stage3 chroot" "$(OS=@home/jan/.bashrc BTRFS_SUBVOLUMES=@:/:@home:/home _used manual)"
+assert_eq "…what Windows leaves on a disk just formatted: goes on" "FORMAT mount stage3 chroot" "$(OS="System Volume Information/WPSettings.dat" _used manual)"
+assert_eq "…a /home that is mounted there already: goes on" "FORMAT mount stage3 chroot" \
+    "$(printf '%s\n' "/dev/zz3 ${T}/used/home ext4 rw 0 0" > "${T}/mounts"; PROC_MOUNTS="${T}/mounts" OS=home/jan/.bashrc _used manual)"
+assert_eq "hashes: every copy of the config, and nothing else" "code.sh" \
+    "$( CHROOT_INSTALLER_DIR=/tmp/inst; d="${T}/hs"; mkdir -p "${d}/tmp/inst/sub"; for f in "${d}${CONFIG_ON_TARGET}" "${d}${CONFIG_ON_TARGET}.Ab12Cd" "${d}/tmp/inst/laptop.cfg" "${d}/tmp/inst/sub/x.conf"; do echo "ROOT_PASSWORD_HASH='x'" > "${f}"; done
+        echo 'echo "${ROOT_PASSWORD_HASH}"' > "${d}/tmp/inst/code.sh"; remove_config_copies "${d}"; find "${d}" -type f | sed 's|.*/||' )"
 assert_eq "…closed encrypted partition, seen only once it is open and mounted: stop" "FORMAT mount STOP" "$(APPEARS="disks finalize" _used manual)"
 assert_eq "…'No' to resuming does not get around it" "STOP" "$(_go install "" "${R}" root no LEFT="${R}" PARTITION_SCHEME=manual)"
 assert_eq "dual-boot onto that partition formats it: asks for ERASE" "STOP" "$(HAS="disks finalize" _used dual-boot)"
@@ -173,8 +181,8 @@ echo "=== The end of an installation ==="
 _code() { sed -n "/^$1()/,/^}/p" "$2" | grep -v '^ *#'; }
 assert_eq "finishing clears neither the checkpoints nor the config" "0" \
     "$(_code system_finalize "${LIB_DIR}/system.sh" | grep -c 'checkpoint_clear\|CHECKPOINT_DIR\|installer.conf\|CONFIG_ON_TARGET' || true)"
-assert_eq "the copies of the config with the hashes go after the last checkpoint" 'checkpoint_set "finalize"|rm -f "${CONFIG_ON_TARGET}"|find "${CHROOT_INSTALLER_DIR}"' \
-    "$(_code _do_chroot_phases "${SCRIPT_DIR}/install.sh" | grep 'checkpoint_set "finalize"\|rm -f' | sed 's/^ *//; s/ -type.*//' | paste -sd'|' -)"
+assert_eq "the copies of the config with the hashes go after the last checkpoint" 'checkpoint_set "finalize"|remove_config_copies ""' \
+    "$(_code _do_chroot_phases "${SCRIPT_DIR}/install.sh" | grep 'checkpoint_set "finalize"\|remove_config' | sed 's/^ *//' | paste -sd'|' -)"
 # The menu of GRUB names the kernel, and Secure Boot signs it
 assert_eq "another kernel type wanted: the boot menu is made again too" "disks users" \
     "$( CHECKPOINT_DIR="${T}/kt"; MOUNTPOINT="${T}/ktm"; mkdir -p "${CHECKPOINT_DIR}" "${MOUNTPOINT}/boot"; touch "${CHECKPOINT_DIR}"/{disks,users,bootloader,secureboot} "${MOUNTPOINT}/boot/kernel-1"

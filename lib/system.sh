@@ -222,7 +222,7 @@ _complete_user() {
     [[ -n "${home}" ]] || return 1
     # Also when the directory is there: it is made first, and owned by root until the end
     mkdir -p "${home}" || return 1
-    if [[ -d /etc/skel ]]; then cp -a /etc/skel/. "${home}/" || return 1; fi
+    if [[ -d /etc/skel && -z "$(command ls -A "${home}")" ]]; then cp -a /etc/skel/. "${home}/" || return 1; fi
     chown -R "$1:$(id -g "$1")" "${home}" && chmod 700 "${home}"
 }
 

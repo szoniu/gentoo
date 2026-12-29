@@ -538,8 +538,7 @@ _do_chroot_phases() {
     fi
     # Only now: `finalize` says that this system is finished. The config carries password
     # hashes: the copy for --resume and those next to the installer, whatever their names.
-    rm -f "${CONFIG_ON_TARGET}"
-    find "${CHROOT_INSTALLER_DIR}" -type f -name '*.conf' -exec rm -f {} + 2>/dev/null || true
+    remove_config_copies ""
 
     einfo "=== All chroot phases complete ==="
 }
