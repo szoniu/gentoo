@@ -44,6 +44,17 @@ assert_eq "names resolve, ping dropped: nothing to do" "0 " "$(_dns 0 1)"
 assert_eq "names do not resolve, the network is up: nameservers" "0 nameserver 8.8.8.8" "$(_dns 1 0)"
 assert_eq "no network: the installer goes on to say so" "0 " "$(_dns 1 1)"
 
+echo "=== NetworkManager without a desktop ==="
+# USE=dbus is global only with a desktop. Without one emerge refused to build
+# NetworkManager: it needs wpa_supplicant with dbus.
+_nm() {
+    ( export PORTAGE_CONFIGROOT="${T}/root" INIT_SYSTEM=systemd
+      try() { shift; if [[ "$1" == emerge ]]; then echo "emerge with: $(cat "${T}"/root/etc/portage/package.use/* 2>/dev/null)"; fi; }
+      source "${LIB_DIR}/network.sh"; install_network_manager 2>/dev/null )
+}
+assert_eq "the flag is there before emerge starts" "emerge with: net-wireless/wpa_supplicant dbus" "$(_nm)"
+assert_eq "written once, also when the phase runs again" "emerge with: net-wireless/wpa_supplicant dbus" "$(_nm)"
+
 echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"
