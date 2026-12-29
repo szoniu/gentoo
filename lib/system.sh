@@ -239,8 +239,11 @@ system_create_users() {
         done
         groups="${valid_groups:-wheel}"
 
-        try "Creating user ${USERNAME}" \
-            useradd -m -G "${groups}" -s /bin/bash "${USERNAME}"
+        # After a power cut later in this phase the account is already there
+        if ! id -u "${USERNAME}" &>/dev/null; then
+            try "Creating user ${USERNAME}" \
+                useradd -m -G "${groups}" -s /bin/bash "${USERNAME}"
+        fi
 
         if [[ -n "${USER_PASSWORD_HASH:-}" ]]; then
             _set_password_hash "${USERNAME}" "${USER_PASSWORD_HASH}"

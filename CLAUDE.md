@@ -247,6 +247,7 @@ bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigd
 bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku (45 assertions)
 bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (51 assertions)
 bash tests/test_preflight.sh      # Sieć i DNS bez pinga (9 assertions)
+bash tests/test_users.sh          # Faza kont, także uruchomiona drugi raz (2 assertions)
 bash tests/test_multiboot.sh     # Multi-boot: detekcja OS-ów, LUKS/LVM, wykluczenia EFI, nośnik live (dm/loop), pomijanie ESP nośnika, czyszczenie po wipe (67 assertions)
 bash tests/test_infer_config.sh  # Config inference from installed system (59 assertions)
 bash tests/test_hybrid_gpu.sh    # Hybrid GPU + ASUS ROG + recommendation (27 assertions)
