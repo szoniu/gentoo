@@ -141,6 +141,10 @@ assert_eq "nothing: code 2" "2 " "$(_resume)"
 _reset; _disk sda sda1:swap:R1; _install sda1 "" 1
 assert_eq "unsupported filesystem is skipped" "2 " "$(_resume)"
 _reset; _disk sda sda1:ext4:R1 sda2:ext4:R2; mkdir -p "${DEV}/sda1"; _install sda2 "" 1
+_reset; _disk sda sda1:ext4:R1 sda2:btrfs:R2; mkdir -p "${DEV}/sda1/etc"
+rc=0; try_resume_from_disk >/dev/null 2>&1 || rc=$?
+assert_eq "a partition that cannot be mounted: said by name, not 'nothing found'" "3 1" "${rc} $(grep -c 'could not be mounted: /dev/sda2[.]' <<< "${RESUME_PROBLEM}")"
+_reset; _disk sda sda1:ext4:R1 sda2:ext4:R2; mkdir -p "${DEV}/sda1"; _install sda2 "" 1
 assert_eq "goes on when the first partition has nothing" "0 /dev/sda2" "$(_resume)"
 
 # Mounting the top level of a btrfs always works, so it would hide @
@@ -347,11 +351,14 @@ assert_eq "…also when the screen said 'no subvolumes'" "btrfs [@:/:@home:/home
 # A subvolume is told by its inode number; here by a file in it
 _is_btrfs_subvolume() { [[ -e "$1/.subvolume" ]]; }
 _opt() { ( _reset; _moved; mkdir -p "${DEV}/sdb2/@" "${DEV}/sdb2/@home" "${DEV}/sdb2/@opt" "${DEV}/sdb2/plain"; touch "${DEV}/sdb2/@opt/.subvolume"
+           if [[ -n "${HIDDEN:-}" ]]; then mkdir "${DEV}/sdb2/${HIDDEN}"; touch "${DEV}/sdb2/${HIDDEN}/.subvolume"; fi
            RESUME_FOUND_PARTITION=/dev/sdb2 RESUME_FOUND_FSTYPE=btrfs; unset BTRFS_SUBVOLUMES; resume_remember; BTRFS_SUBVOLUMES="$1"; dialog_msgbox() { echo "$2" > "${T}/said"; }
            rc=0; resume_keep_layout >/dev/null 2>&1 || rc=$?; echo "${rc} ${BTRFS_SUBVOLUMES}" ); }
 assert_eq "a subvolume of the user's own is not dropped in silence: back to the screen" "1 @:/:@home:/home" "$(_opt "@:/:@home:/home")"
 assert_eq "…which names it, and no ordinary directory" "1 0" "$(grep -c '^  @opt$' <<< "$(printf '%b' "$(cat "${T}/said")")") $(grep -c plain "${T}/said" || true)"
-assert_eq "named there, it is mounted where the user wants it" "0 @:/:@home:/home:@opt:/opt" "$(_opt "@:/:@opt:/opt")"
+assert_eq "a mount point typed in wins over the default one" "0 @:/:@home:/data:@opt:/opt" "$(_opt "@:/:@home:/data:@opt:/opt")"
+assert_eq "one with a hidden name is noticed too" "1 .x" "$(HIDDEN=.x _opt "@:/:@opt:/opt" | cut -c1) $(grep -o '[.]x' "${T}/said" | head -1)"
+assert_eq "named there, it is mounted where the user wants it" "0 @:/:@opt:/opt:@home:/home" "$(_opt "@:/:@opt:/opt")"
 rc=0; ( mount() { return 32; }; _layout /dev/sdb2 btrfs ) > "${T}/out" 2>/dev/null || rc=$?
 assert_eq "btrfs that cannot be read: stop, not 'no subvolumes'" "1 " "${rc} $(cat "${T}/out")"
 assert_eq "btrfs without subvolumes: none are created next to it" "btrfs []" "$(_layout /dev/sdb3 btrfs)"
@@ -383,6 +390,10 @@ _swap() {
 assert_eq "swap partition: the one that is there; ext3 goes under the name ext4" "partition:/dev/sda3 ext4" "$(_swap sda2:ext3:R1 sda3:swap:S1)"
 assert_eq "none there: no swap, and not a promise of one" "none: ext4" "$(_swap sda2:ext3:R1)"
 assert_eq "no ESP in the config: stop" "stop" "$(_rebase _same /dev/sda2 ESP_PARTITION=)"
+
+_uuid() { ( BLKID="$1"; blkid() { echo "${BLKID}"; }; get_uuid /dev/sda2 || echo none ); }
+assert_eq "a UUID" "1b2C-3d" "$(_uuid 1b2C-3d)"
+assert_eq "the line that the blkid of busybox prints is not one" "none" "$(_uuid '/dev/sda2: UUID="1b2C-3d" TYPE="ext4"')"
 
 echo "=== Partition names ==="
 for p in "/dev/sda2 /dev/sda" "/dev/sdp1 /dev/sdp" "/dev/nvme0n1p3 /dev/nvme0n1" "/dev/nvme0n1 /dev/nvme0n1" \

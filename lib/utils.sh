@@ -316,6 +316,18 @@ checkpoint_clear() {
     einfo "All checkpoints cleared"
 }
 
+# checkpoint_drop_from — Forget phase $1 and every later one
+#
+# Called when the target is emptied for the base system: the kernel, the accounts and
+# the rest go with it, and their checkpoints must not say otherwise.
+checkpoint_drop_from() {
+    local cp_name seen=0
+    for cp_name in "${CHECKPOINTS[@]}"; do
+        if [[ "${cp_name}" == "$1" ]]; then seen=1; fi
+        if [[ ${seen} -eq 1 ]]; then rm -f "${CHECKPOINT_DIR:?}/${cp_name:?}"; fi
+    done
+}
+
 # checkpoint_validate — Check if a checkpoint's artifact actually exists
 # Returns 0 if checkpoint is valid, 1 if it should be re-run
 checkpoint_validate() {

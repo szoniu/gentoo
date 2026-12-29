@@ -167,6 +167,7 @@ stage3_extract() {
                 die "Something under ${MOUNTPOINT} cannot be unmounted — nothing was deleted. Reboot the live system and run --resume."
             fi
 
+            checkpoint_drop_from stage3_extract
             find "${MOUNTPOINT}" -mindepth 1 -maxdepth 1 \
                 ! -name 'stage3-*' ! -name 'lost+found' ! -name 'efi' ! -name 'tmp' \
                 -exec rm -rf {} + 2>/dev/null || true
