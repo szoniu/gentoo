@@ -344,6 +344,14 @@ assert_eq "xfs: no subvolumes" "xfs [none]" "$(_layout /dev/sdb1 xfs)"
 # Mounted without @home, the user's files would go into @ and vanish at boot
 assert_eq "btrfs, layout lost: the subvolumes that are there" "btrfs [@:/:@home:/home]" "$(_layout /dev/sdb2 btrfs)"
 assert_eq "…also when the screen said 'no subvolumes'" "btrfs [@:/:@home:/home]" "$(ANSWER="" _layout /dev/sdb2 btrfs)"
+# A subvolume is told by its inode number; here by a file in it
+_is_btrfs_subvolume() { [[ -e "$1/.subvolume" ]]; }
+_opt() { ( _reset; _moved; mkdir -p "${DEV}/sdb2/@" "${DEV}/sdb2/@home" "${DEV}/sdb2/@opt" "${DEV}/sdb2/plain"; touch "${DEV}/sdb2/@opt/.subvolume"
+           RESUME_FOUND_PARTITION=/dev/sdb2 RESUME_FOUND_FSTYPE=btrfs; unset BTRFS_SUBVOLUMES; resume_remember; BTRFS_SUBVOLUMES="$1"; dialog_msgbox() { echo "$2" > "${T}/said"; }
+           rc=0; resume_keep_layout >/dev/null 2>&1 || rc=$?; echo "${rc} ${BTRFS_SUBVOLUMES}" ); }
+assert_eq "a subvolume of the user's own is not dropped in silence: back to the screen" "1 @:/:@home:/home" "$(_opt "@:/:@home:/home")"
+assert_eq "…which names it, and no ordinary directory" "1 0" "$(grep -c '^  @opt$' <<< "$(printf '%b' "$(cat "${T}/said")")") $(grep -c plain "${T}/said" || true)"
+assert_eq "named there, it is mounted where the user wants it" "0 @:/:@home:/home:@opt:/opt" "$(_opt "@:/:@opt:/opt")"
 rc=0; ( mount() { return 32; }; _layout /dev/sdb2 btrfs ) > "${T}/out" 2>/dev/null || rc=$?
 assert_eq "btrfs that cannot be read: stop, not 'no subvolumes'" "1 " "${rc} $(cat "${T}/out")"
 assert_eq "btrfs without subvolumes: none are created next to it" "btrfs []" "$(_layout /dev/sdb3 btrfs)"

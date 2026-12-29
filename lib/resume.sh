@@ -417,15 +417,31 @@ resume_recall() {
     done
 }
 
-# _btrfs_layout_on_disk — Which subvolumes of the default layout partition $1 has
+# _is_btrfs_subvolume — the root of every subvolume has inode 256
+_is_btrfs_subvolume() {
+    [[ "$(command ls -di "$1" 2>/dev/null | awk '{ print $1 }')" == "256" ]]
+}
+
+# _btrfs_layout_on_disk — Subvolumes of partition $1 as "name:mount point:..."
+#
+# Mount points are known for the default layout and for what $2 (the answer given in
+# the wizard) names. Code 2: there are others, and their names are printed instead —
+# left out without a word, their files would be missing from the finished system.
 _btrfs_layout_on_disk() {
-    local mp idx layout=""
+    local mp idx layout="" others="" dir known
     local -a pairs
-    IFS=':' read -ra pairs <<< "${BTRFS_DEFAULT_SUBVOLUMES}"
+    IFS=':' read -ra pairs <<< "${BTRFS_DEFAULT_SUBVOLUMES}${2:+:$2}"
     mp=$(mktemp -d "${TMPDIR:-/tmp}/gentoo-resume.XXXXXX") || return 1
     if mount -o ro,subvolid=5 "$1" "${mp}" 2>/dev/null; then
         for (( idx = 0; idx < ${#pairs[@]}; idx += 2 )); do
-            if [[ -d "${mp}/${pairs[idx]}" ]]; then layout+="${layout:+:}${pairs[idx]}:${pairs[idx + 1]}"; fi
+            known=":${layout}:"
+            if [[ -d "${mp}/${pairs[idx]}" && "${known}" != *":${pairs[idx]}:"* ]]; then
+                layout+="${layout:+:}${pairs[idx]}:${pairs[idx + 1]:-/${pairs[idx]#@}}"
+            fi
+        done
+        for dir in "${mp}"/*; do
+            known=":${layout}:"
+            if [[ "${known}" != *":${dir##*/}:"* ]] && _is_btrfs_subvolume "${dir}"; then others+="${others:+ }${dir##*/}"; fi
         done
         umount "${mp}" 2>/dev/null || umount -l "${mp}" 2>/dev/null || true
     else
@@ -434,10 +450,13 @@ _btrfs_layout_on_disk() {
         return 1
     fi
     rmdir "${mp}" 2>/dev/null || true
+    # Without @ the root is the top level, and what lies in it is its own business
+    if [[ -n "${others}" && ":${layout}" == *":@:"* ]]; then printf '%s' "${others}"; return 2; fi
     printf '%s' "${layout}"
 }
 
 # resume_keep_layout — What is on the disk decides, not what the wizard asked
+# Returns 1 when the filesystem screen has to be filled in once more.
 # The filesystem screens know nothing about an existing installation.
 resume_keep_layout() {
     FILESYSTEM="${RESUME_FOUND_FSTYPE}"
@@ -454,10 +473,18 @@ resume_keep_layout() {
         export SWAP_PARTITION SWAP_TYPE
     fi
     if [[ "${FILESYSTEM}" == "btrfs" ]]; then
+        local answer="${BTRFS_SUBVOLUMES:-}" layout rc=0
         resume_recall BTRFS_SUBVOLUMES
         if [[ -z "${BTRFS_SUBVOLUMES+x}" ]]; then
-            BTRFS_SUBVOLUMES=$(_btrfs_layout_on_disk "${RESUME_FOUND_PARTITION}") || \
-                die "Cannot read the subvolumes of ${RESUME_FOUND_PARTITION}. Nothing was changed."
+            layout=$(_btrfs_layout_on_disk "${RESUME_FOUND_PARTITION}" "${answer}") || rc=$?
+            if [[ ${rc} -eq 2 ]]; then
+                BTRFS_SUBVOLUMES="${answer}"
+                dialog_msgbox "Unknown Subvolumes" \
+                    "It is not known where these subvolumes of ${RESUME_FOUND_PARTITION}\nare mounted:\n\n  ${layout}\n\nAdd them on the filesystem screen, as name:mount point." || true
+                return 1
+            fi
+            [[ ${rc} -eq 0 ]] || die "Cannot read the subvolumes of ${RESUME_FOUND_PARTITION}. Nothing was changed."
+            BTRFS_SUBVOLUMES="${layout}"
         fi
     else
         unset BTRFS_SUBVOLUMES
