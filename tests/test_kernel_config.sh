@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # tests/test_kernel_config.sh — Test _patch_kernel_config apply semantics
 #
-# Exercises the REAL function via the _KERNEL_CONFIG_TEST_FILE hook (same
-# pattern as _RESUME_TEST_DIR): the hook points it at a scratch .config and
-# skips every `make` call, so no root, no kernel tree, no /usr/src/linux.
+# Exercises the REAL function via the _KERNEL_CONFIG_TEST_FILE hook, which points
+# it at a scratch .config and skips every `make` call, so no root, no kernel tree,
+# no /usr/src/linux.
 #
 # What matters here is the apply loop, which has four distinct behaviours and
 # had two silent-failure bugs:

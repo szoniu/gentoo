@@ -13,6 +13,9 @@ readonly INSTALLER_NAME="Gentoo TUI Installer"
 : "${CHECKPOINT_DIR:=/tmp/gentoo-installer-checkpoints}"
 : "${CHECKPOINT_DIR_SUFFIX:=/tmp/gentoo-installer-checkpoints}"
 : "${CONFIG_FILE:=/tmp/gentoo-installer.conf}"
+# The copy on the disk being installed, for --resume. A fixed name: with
+# `--config my.conf` it was saved as my.conf and --resume never found it.
+: "${CONFIG_ON_TARGET:=/tmp/gentoo-installer.conf}"
 
 # Stage3 URLs
 readonly GENTOO_DISTFILES_URL="https://distfiles.gentoo.org"
@@ -139,6 +142,9 @@ readonly -a CONFIG_VARS=(
     ROOT_PARTITION
     SWAP_PARTITION
     BOOT_PARTITION
+    ROOT_UUID       # recorded after partitioning: whose configuration this is,
+    ESP_UUID        # and how --resume knows an ESP or swap on another disk
+    SWAP_UUID       # after the device names changed
     HYBRID_GPU
     IGPU_VENDOR
     IGPU_DEVICE_NAME

@@ -13,6 +13,7 @@ export LOG_FILE="/tmp/gentoo-test-hybrid-gpu.log"
 source "${LIB_DIR}/constants.sh"
 source "${LIB_DIR}/logging.sh"
 source "${LIB_DIR}/utils.sh"
+source "${LIB_DIR}/resume.sh"
 source "${DATA_DIR}/gpu_database.sh"
 
 PASS=0
@@ -111,6 +112,11 @@ export MOUNTPOINT="${TEST_TMPDIR}/mnt"
 
 source "${LIB_DIR}/config.sh"
 
+# The installed systems are directories: ${ROOTS}/mnt/<partition>. Commands are
+# replaced, not installer functions, so the way to them is the real one.
+findmnt() { local d="${ROOTS}/mnt/${*: -1:1}"; d="${ROOTS}/mnt/${d##*/}"; if [[ -d "${d}" ]]; then echo "${d} /"; fi; }
+blkid() { sed -n "s/^$2 //p" "${UUID_MAP:-/dev/null}"; }
+
 # Helper: clear all config vars
 clear_config_vars() {
     local var
@@ -121,13 +127,13 @@ clear_config_vars() {
 
 # Test Intel + NVIDIA hybrid inference
 clear_config_vars
-export _RESUME_TEST_DIR="$(mktemp -d)"
-export _INFER_UUID_MAP="${_RESUME_TEST_DIR}/uuid_map"
+export ROOTS="$(mktemp -d)"
+export UUID_MAP="${ROOTS}/uuid_map"
 
-local_root="${_RESUME_TEST_DIR}/mnt/sda2"
+local_root="${ROOTS}/mnt/sda2"
 mkdir -p "${local_root}/etc/portage"
 
-cat > "${_RESUME_TEST_DIR}/uuid_map" <<'MAP'
+cat > "${ROOTS}/uuid_map" <<'MAP'
 aaaa-1111 /dev/sda1
 bbbb-2222 /dev/sda2
 MAP
@@ -152,17 +158,17 @@ assert_eq "IGPU_VENDOR inferred" "intel" "${IGPU_VENDOR:-}"
 assert_eq "DGPU_VENDOR inferred" "nvidia" "${DGPU_VENDOR:-}"
 assert_eq "GPU_VENDOR inferred (dGPU)" "nvidia" "${GPU_VENDOR:-}"
 
-rm -rf "${_RESUME_TEST_DIR}"
+rm -rf "${ROOTS}"
 
 # Test AMD + NVIDIA hybrid inference
 clear_config_vars
-export _RESUME_TEST_DIR="$(mktemp -d)"
-export _INFER_UUID_MAP="${_RESUME_TEST_DIR}/uuid_map"
+export ROOTS="$(mktemp -d)"
+export UUID_MAP="${ROOTS}/uuid_map"
 
-local_root="${_RESUME_TEST_DIR}/mnt/sda2"
+local_root="${ROOTS}/mnt/sda2"
 mkdir -p "${local_root}/etc/portage"
 
-cat > "${_RESUME_TEST_DIR}/uuid_map" <<'MAP'
+cat > "${ROOTS}/uuid_map" <<'MAP'
 aaaa-1111 /dev/sda1
 bbbb-2222 /dev/sda2
 MAP
@@ -185,17 +191,17 @@ assert_eq "HYBRID_GPU amd+nvidia" "yes" "${HYBRID_GPU:-}"
 assert_eq "IGPU_VENDOR amd+nvidia" "amd" "${IGPU_VENDOR:-}"
 assert_eq "DGPU_VENDOR amd+nvidia" "nvidia" "${DGPU_VENDOR:-}"
 
-rm -rf "${_RESUME_TEST_DIR}"
+rm -rf "${ROOTS}"
 
 # Test single vendor — NOT hybrid
 clear_config_vars
-export _RESUME_TEST_DIR="$(mktemp -d)"
-export _INFER_UUID_MAP="${_RESUME_TEST_DIR}/uuid_map"
+export ROOTS="$(mktemp -d)"
+export UUID_MAP="${ROOTS}/uuid_map"
 
-local_root="${_RESUME_TEST_DIR}/mnt/sda2"
+local_root="${ROOTS}/mnt/sda2"
 mkdir -p "${local_root}/etc/portage"
 
-cat > "${_RESUME_TEST_DIR}/uuid_map" <<'MAP'
+cat > "${ROOTS}/uuid_map" <<'MAP'
 aaaa-1111 /dev/sda1
 bbbb-2222 /dev/sda2
 MAP
@@ -217,20 +223,20 @@ assert_eq "Single nvidia return code" "0" "${rc}"
 assert_eq "HYBRID_GPU single nvidia" "no" "${HYBRID_GPU:-}"
 assert_eq "GPU_VENDOR single nvidia" "nvidia" "${GPU_VENDOR:-}"
 
-rm -rf "${_RESUME_TEST_DIR}"
+rm -rf "${ROOTS}"
 
 # ================================================================
 echo ""
 echo "=== Test: ROG overlay inference ==="
 
 clear_config_vars
-export _RESUME_TEST_DIR="$(mktemp -d)"
-export _INFER_UUID_MAP="${_RESUME_TEST_DIR}/uuid_map"
+export ROOTS="$(mktemp -d)"
+export UUID_MAP="${ROOTS}/uuid_map"
 
-local_root="${_RESUME_TEST_DIR}/mnt/sda2"
+local_root="${ROOTS}/mnt/sda2"
 mkdir -p "${local_root}/etc/portage/repos.conf"
 
-cat > "${_RESUME_TEST_DIR}/uuid_map" <<'MAP'
+cat > "${ROOTS}/uuid_map" <<'MAP'
 aaaa-1111 /dev/sda1
 bbbb-2222 /dev/sda2
 MAP
@@ -257,10 +263,10 @@ infer_config_from_partition "/dev/sda2" "ext4" || rc=$?
 assert_eq "ROG overlay return code" "0" "${rc}"
 assert_eq "ENABLE_ASUSCTL inferred from zgentoo" "yes" "${ENABLE_ASUSCTL:-}"
 
-rm -rf "${_RESUME_TEST_DIR}"
+rm -rf "${ROOTS}"
 
 # Cleanup
-unset _RESUME_TEST_DIR _INFER_UUID_MAP
+unset ROOTS UUID_MAP
 rm -rf "${TEST_TMPDIR}"
 rm -f "${LOG_FILE}"
 

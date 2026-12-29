@@ -17,6 +17,12 @@ source "${LIB_DIR}/constants.sh"
 source "${LIB_DIR}/logging.sh"
 source "${LIB_DIR}/config.sh"
 source "${LIB_DIR}/utils.sh"
+source "${LIB_DIR}/resume.sh"
+
+# The installed systems are directories: ${ROOTS}/mnt/<partition>. Commands are
+# replaced, not installer functions, so the way to them is the real one.
+findmnt() { local d="${ROOTS}/mnt/${*: -1:1}"; d="${ROOTS}/mnt/${d##*/}"; if [[ -d "${d}" ]]; then echo "${d} /"; fi; }
+blkid() { sed -n "s/^$2 //p" "${UUID_MAP:-/dev/null}"; }
 
 PASS=0
 FAIL=0
@@ -181,7 +187,7 @@ rm -f "${tmpconf}"
 echo ""
 echo "=== Test: Inference — surface-kernel from overlay ==="
 INFER_DIR=$(mktemp -d /tmp/gentoo-test-surface-infer.XXXXXX)
-_RESUME_TEST_DIR="${INFER_DIR}"
+ROOTS="${INFER_DIR}"
 
 # Setup fake partition
 partname="sda2"
@@ -218,8 +224,8 @@ cat > "${fakemnt}/etc/fstab" << 'EOF'
 EOF
 
 # UUID map
-_INFER_UUID_MAP="${INFER_DIR}/uuid_map"
-echo "" > "${_INFER_UUID_MAP}"
+UUID_MAP="${INFER_DIR}/uuid_map"
+echo "" > "${UUID_MAP}"
 
 # Run inference
 clear_config
@@ -248,7 +254,7 @@ assert_eq "surface-genkernel marker inferred" "surface-genkernel" "${KERNEL_TYPE
 
 # Cleanup
 rm -rf "${INFER_DIR}"
-unset _RESUME_TEST_DIR _INFER_UUID_MAP
+unset ROOTS UUID_MAP
 
 # ============================
 echo ""

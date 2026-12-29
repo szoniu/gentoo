@@ -17,6 +17,12 @@ source "${LIB_DIR}/constants.sh"
 source "${LIB_DIR}/logging.sh"
 source "${LIB_DIR}/config.sh"
 source "${LIB_DIR}/utils.sh"
+source "${LIB_DIR}/resume.sh"
+
+# The installed systems are directories: ${ROOTS}/mnt/<partition>. Commands are
+# replaced, not installer functions, so the way to them is the real one.
+findmnt() { local d="${ROOTS}/mnt/${*: -1:1}"; d="${ROOTS}/mnt/${d##*/}"; if [[ -d "${d}" ]]; then echo "${d} /"; fi; }
+blkid() { sed -n "s/^$2 //p" "${UUID_MAP:-/dev/null}"; }
 
 PASS=0
 FAIL=0
@@ -155,7 +161,7 @@ assert_eq "Validation passes with peripherals" "0" "${rc}"
 echo ""
 echo "=== Test: Inference — fprintd → ENABLE_FINGERPRINT ==="
 INFER_DIR=$(mktemp -d /tmp/gentoo-test-periph-infer.XXXXXX)
-_RESUME_TEST_DIR="${INFER_DIR}"
+ROOTS="${INFER_DIR}"
 
 # Setup fake partition with fprintd installed
 partname="sda2"
@@ -180,8 +186,8 @@ cat > "${fakemnt}/etc/fstab" << 'EOF'
 /dev/sda1  /efi  vfat  defaults  0 2
 EOF
 
-_INFER_UUID_MAP="${INFER_DIR}/uuid_map"
-echo "" > "${_INFER_UUID_MAP}"
+UUID_MAP="${INFER_DIR}/uuid_map"
+echo "" > "${UUID_MAP}"
 
 clear_config
 rc=0
@@ -270,7 +276,7 @@ assert_eq "Empty system: WWAN_DETECTED absent" "0" "${WWAN_DETECTED:-0}"
 
 # Cleanup
 rm -rf "${INFER_DIR}"
-unset _RESUME_TEST_DIR _INFER_UUID_MAP
+unset ROOTS UUID_MAP
 
 # Cleanup
 rm -f "${LOG_FILE}"

@@ -120,7 +120,7 @@ _wifi_by_vendor_class() {
 # Genkernel uses defconfig which may lack drivers for modern laptop hardware.
 # This patches .config BEFORE genkernel builds, so modules are included.
 _patch_kernel_config() {
-    # Test hook (same pattern as _RESUME_TEST_DIR in lib/utils.sh): point the
+    # Test hook: point the
     # patcher at a scratch .config and skip every `make` invocation, so
     # tests/test_kernel_config.sh can exercise the real apply logic without
     # root, without a kernel tree, and without touching /usr/src/linux on a
