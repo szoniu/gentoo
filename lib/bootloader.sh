@@ -244,16 +244,28 @@ THEMEEOF
 # subvolumes (btrfs-subvolume-detection.patch, 1.85). Under a hibernated system that destroys
 # the filesystem. Locked, such a system can be missing from the menu; _verify_grub_config
 # says so, and grub-mkconfig in the finished system finds it.
+#
+# After the mounts: those have locked their partition themselves, with an entry cleanup can
+# unmount. Without a lock os-prober does not run at all.
 _lock_neighbours() {
-    local part fstype
+    local part fstype list failed=0
+    list=$(lsblk -lnpo PATH,FSTYPE 2>/dev/null) || failed=1
     while read -r part fstype; do
         [[ "${fstype}" == "btrfs" ]] || continue
         if _device_in_use "${part}" || same_device "${part}" "${ROOT_PARTITION:-}"; then continue; fi
-        [[ "$(blockdev --getro "${part}" 2>/dev/null)" == "0" ]] || continue
-        if [[ -z "${UNTOUCHED_LIST:-}" ]]; then UNTOUCHED_LIST=$(mktemp "${TMPDIR:-/tmp}/gentoo-untouched.XXXXXX") || return 1; fi
+        case "$(blockdev --getro "${part}" 2>/dev/null)" in
+            1) continue ;;
+            0) ;;
+            *) failed=1; continue ;;
+        esac
+        if [[ -z "${UNTOUCHED_LIST:-}" ]]; then UNTOUCHED_LIST=$(mktemp "${TMPDIR:-/tmp}/gentoo-untouched.XXXXXX") || { failed=1; break; }; fi
         echo "${part} osprober-lock" >> "${UNTOUCHED_LIST}"
-        blockdev --setro "${part}" 2>/dev/null || ewarn "${part} cannot be protected from os-prober"
-    done < <(lsblk -lnpo PATH,FSTYPE 2>/dev/null || true)
+        blockdev --setro "${part}" 2>/dev/null || failed=1
+    done <<< "${list}"
+    [[ ${failed} -ne 0 ]] || return 0
+    ewarn "Other partitions cannot be protected, so other systems are not looked for (GRUB_DISABLE_OS_PROBER in /etc/default/grub)"
+    sed -i 's/^GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=true/' "${_GRUB_DEFAULT_FILE:-/etc/default/grub}" || \
+        die "Other partitions cannot be protected from os-prober"
 }
 
 # _mount_other_oses_for_osprober — Temporarily mount detected OS partitions
@@ -263,11 +275,8 @@ _mount_other_oses_for_osprober() {
     if declare -p _OSPROBER_MOUNTS >/dev/null 2>&1; then _unmount_osprober_mounts; fi
     declare -ga _OSPROBER_MOUNTS=()
 
-    # Also a btrfs with nothing but data
-    _lock_neighbours
-
-    # Nothing to do if no other OSes detected
-    [[ ${#DETECTED_OSES[@]} -eq 0 ]] && return 0
+    # A btrfs with nothing but data has to be protected as well
+    if [[ ${#DETECTED_OSES[@]} -eq 0 ]]; then _lock_neighbours; return 0; fi
 
     einfo "Mounting other OS partitions for os-prober..."
 
@@ -301,6 +310,7 @@ _mount_other_oses_for_osprober() {
             rmdir "${mpoint}" 2>/dev/null || true
         fi
     done
+    _lock_neighbours
 }
 
 # _unmount_osprober_mounts — Clean up temporary os-prober mounts

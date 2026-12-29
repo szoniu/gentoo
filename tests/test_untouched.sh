@@ -222,6 +222,8 @@ assert_eq "asked without writing" 300 "$(disk_get_partition_used_mib /dev/x1 btr
 assert_eq "…to it" "protected -o ro,rescue=nologreplay /dev/x1" "$(_mounts)"
 
 echo "=== Systems mounted for os-prober ==="
+# Never the disks or the settings of the machine this runs on
+lsblk() { :; }; _GRUB_DEFAULT_FILE="${T}/default-grub"; echo 'GRUB_DISABLE_OS_PROBER=false' > "${_GRUB_DEFAULT_FILE}"
 declare -gA DETECTED_OSES=([/dev/x1]="Debian of Jan") ; _OSPROBER_MOUNTS=()
 mkdir() { if [[ "$*" == *"/mnt/osprober-"* ]]; then return 0; fi; command mkdir "$@"; }
 rmdir() { if [[ "$*" == *"/mnt/osprober-"* ]]; then return 0; fi; command rmdir "$@"; }
@@ -240,7 +242,18 @@ lsblk() { printf '%s\n' '/dev/x1 xfs' '/dev/data btrfs' '/dev/mine btrfs' '/dev/
 _device_in_use() { [[ "$1" == /dev/used ]]; }; blockdev() { [[ "$1" != --getro ]] && echo "$1 $2" >> "${T}/lock-log" || echo 0; }; : > "${T}/lock-log"; _saved="$(declare -p DETECTED_OSES)"; DETECTED_OSES=()
 _mount_other_oses_for_osprober >/dev/null 2>&1; echo mkconfig >> "${T}/lock-log"; _unmount_osprober_mounts
 assert_eq "no btrfs of somebody else can be written to meanwhile, also one with data only" "--setro /dev/data|mkconfig|--setrw /dev/data" "$(paste -sd'|' - < "${T}/lock-log")"
-eval "${_saved/declare -A/declare -gA}"; unset -f lsblk; source "${T}/stubs.sh"; _device_in_use() { return 1; }; ROOT_PARTITION=""
+# With a system on it: mounted first, so that cleanup knows the directory after Ctrl+C
+DETECTED_OSES=([/dev/data]=Fedora); echo 0 > "${T}/ro"; : > "${T}/lock-log"; UNTOUCHED_LIST="${T}/list2"; : > "${UNTOUCHED_LIST}"
+blockdev() { case "$1" in --getro) cat "${T}/ro" ;; --setro) echo 1 > "${T}/ro" ;; --setrw) echo 0 > "${T}/ro" ;; esac; }
+blkid() { echo btrfs; }; mount() { :; }; umount() { echo "umount $1" >> "${T}/lock-log"; }; findmnt() { return 1; }
+_mount_other_oses_for_osprober >/dev/null 2>&1; _during=$(cat "${T}/ro"); release_all_untouched
+assert_eq "…and what Ctrl+C leaves is unmounted and given back" "1 umount /mnt/osprober-data 0" "${_during} $(grep osprober-data "${T}/lock-log") $(cat "${T}/ro")"
+unset UNTOUCHED_LIST
+# No lock, no os-prober
+_GRUB_DEFAULT_FILE="${T}/default-grub"; DETECTED_OSES=()
+_prober() { echo 'GRUB_DISABLE_OS_PROBER=false' > "${_GRUB_DEFAULT_FILE}"; ( eval "$1"; _mount_other_oses_for_osprober ) >/dev/null 2>&1; cut -d= -f2 "${_GRUB_DEFAULT_FILE}"; }
+assert_eq "what cannot be locked: os-prober does not run" "false true true true" "$(_prober '') $(_prober 'blockdev() { [[ "$1" == --getro ]] && echo 0; }') $(_prober 'blockdev() { return 1; }') $(_prober 'lsblk() { return 1; }')"
+eval "${_saved/declare -A/declare -gA}"; lsblk() { :; }; source "${T}/stubs.sh"; _device_in_use() { return 1; }; ROOT_PARTITION=""
 mount() { echo 1 > "${T}/is-mounted"; }; umount() { rm -f "${T}/is-mounted"; }; findmnt() { [[ -e "${T}/is-mounted" ]]; }
 assert_eq "the chroot phase knows that nobody answers, and is not made strict by it" "1 0" \
     "$( { sed -n '/^run_chroot_phase()/,/^}/p' "${SCRIPT_DIR}/install.sh"; echo 'chroot_exec() { echo "${_NOBODY_ANSWERS} $(printenv _NOBODY_ANSWERS) $*"; }; CHROOT_INSTALLER_DIR=/x CONFIG_FILE=/c NON_INTERACTIVE=1 _IN_CHROOT=0; run_chroot_phase'; } | bash | awk '{ print $2, ($0 ~ /non-interactive/) }')"
@@ -254,6 +267,7 @@ assert_eq "unattended: a missing entry is a warning, not a menu nobody answers" 
 unset -f mount umount findmnt _device_in_use; source "${T}/stubs.sh"; source "${LIB_DIR}/utils.sh"
 unset -f mkdir rmdir blkid
 
+unset -f lsblk
 echo "=== Is there an installation of ours? ==="
 # with_installed_root gives the directory as the last argument
 _seen() { command ls -A "$1${CHECKPOINT_DIR_SUFFIX}" 2>/dev/null | paste -sd' ' - || true; }
