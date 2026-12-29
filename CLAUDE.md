@@ -173,6 +173,7 @@ Dla btrfs dodaje `rootflags=subvol=@` (lub innego subvol jeśli `BTRFS_SUBVOLUME
 - **„Nic nie znaleziono” wolno powiedzieć tylko wtedy, gdy naprawdę zajrzano wszędzie:** brak roota, `lsblk` albo `blkid`, partycja nie do zamontowania i zamknięty kontener mają własny komunikat (`RESUME_PROBLEM`, kod 3), bo tamten odsyła do nowej instalacji.
 - **Kto opróżnia dysk docelowy, kasuje też punkty faz, których praca właśnie zniknęła** (`checkpoint_drop_from stage3_extract`). Inaczej jądro i konta byłyby pominięte na pustym systemie. Przed `rm -rf` nic nie może być zamontowane pod spodem.
 - **Na cudzą partycję zagląda się przez `mount_untouched` … `release_untouched`, nigdy przez `mount -o ro`** (void#56): montowanie do odczytu odtwarza dziennik ext4, xfs i btrfs, czyli zapisuje, a pod zahibernowanym systemem niszczy to jego pliki. Partycja jest tylko do odczytu aż do odmontowania, po Ctrl+C zwalnia ją `cleanup` (`UNTOUCHED_LIST`). Z dziennikiem montowana jest tylko nasza niedokończona instalacja (`_is_resumable`); punkty kontrolne stawia na miejsce `checkpoint_settle`, bo xfs trzyma je do pół minuty w dzienniku. `fsfreeze` zatrzymuje dysk, na którym leży podany katalog, więc nigdy na sucho i tylko na punkcie montowania.
+- **`os-prober` w Gentoo montuje każdy btrfs do zapisu** (łatka `btrfs-subvolume-detection`, 1.85), więc na czas `grub-mkconfig` cudze btrfs są zablokowane (`_lock_neighbours`). System na btrfs może przez to nie trafić od razu do menu; `_verify_grub_config` to mówi i podaje polecenie.
 - **„Nic nie znaleziono” znaczy, że naprawdę niczego nie ma.** Systemu szuka się w każdym subwoluminie btrfs (`_os_releases`), nie według listy nazw. Czego nie da się przeczytać, jest w `UNREADABLE_PARTITIONS` i wymaga `ERASE`, jak LUKS.
 - **Testy zaślepiają polecenia** (`lsblk`, `mount`, `findmnt`, `blkid`), nie funkcje instalatora, i w kodzie nie ma gałęzi „tylko dla testów”: osobna droga ukrywała błędy samego montowania.
 
@@ -247,7 +248,7 @@ bash tests/test_checkpoint.sh    # Checkpoint validate + migrate (16 assertions)
 bash tests/test_resume.sh        # Wznowienie: skan, cudze i ukończone systemy, nazwy partycji po zmianie dysków (105 assertions)
 bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigdy (27 assertions)
 bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku (44 assertions)
-bash tests/test_untouched.sh     # Zaglądanie na cudze partycje niczego nie zapisuje (105 assertions)
+bash tests/test_untouched.sh     # Zaglądanie na cudze partycje niczego nie zapisuje (104 assertions)
 bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (51 assertions)
 bash tests/test_multiboot.sh     # Multi-boot: detekcja OS-ów, LUKS/LVM, wykluczenia EFI, nośnik live (dm/loop), pomijanie ESP nośnika, czyszczenie po wipe (67 assertions)
 bash tests/test_infer_config.sh  # Config inference from installed system (59 assertions)

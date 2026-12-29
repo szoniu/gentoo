@@ -238,12 +238,33 @@ THEMEEOF
     einfo "GRUB graphical theme installed"
 }
 
+# _lock_neighbours — No btrfs of somebody else can be written to while os-prober runs
+#
+# The os-prober of Gentoo carries a patch that mounts every btrfs for writing, to list its
+# subvolumes (btrfs-subvolume-detection.patch, 1.85). Under a hibernated system that destroys
+# the filesystem. Locked, such a system can be missing from the menu; _verify_grub_config
+# says so, and grub-mkconfig in the finished system finds it.
+_lock_neighbours() {
+    local part fstype
+    while read -r part fstype; do
+        [[ "${fstype}" == "btrfs" ]] || continue
+        if _device_in_use "${part}" || same_device "${part}" "${ROOT_PARTITION:-}"; then continue; fi
+        [[ "$(blockdev --getro "${part}" 2>/dev/null)" == "0" ]] || continue
+        if [[ -z "${UNTOUCHED_LIST:-}" ]]; then UNTOUCHED_LIST=$(mktemp "${TMPDIR:-/tmp}/gentoo-untouched.XXXXXX") || return 1; fi
+        echo "${part} osprober-lock" >> "${UNTOUCHED_LIST}"
+        blockdev --setro "${part}" 2>/dev/null || ewarn "${part} cannot be protected from os-prober"
+    done < <(lsblk -lnpo PATH,FSTYPE 2>/dev/null || true)
+}
+
 # _mount_other_oses_for_osprober — Temporarily mount detected OS partitions
 # so os-prober can find them during grub-mkconfig
 _mount_other_oses_for_osprober() {
     # From an earlier try: found mounted below, they would never be unmounted
     if declare -p _OSPROBER_MOUNTS >/dev/null 2>&1; then _unmount_osprober_mounts; fi
     declare -ga _OSPROBER_MOUNTS=()
+
+    # Also a btrfs with nothing but data
+    _lock_neighbours
 
     # Nothing to do if no other OSes detected
     [[ ${#DETECTED_OSES[@]} -eq 0 ]] && return 0
@@ -270,34 +291,16 @@ _mount_other_oses_for_osprober() {
         # Without its filesystem nobody knows how to leave the journal alone
         local fstype
         fstype=$(blkid -s TYPE -o value "${part}" 2>/dev/null) || fstype=""
-        if [[ -n "${fstype}" ]] && \
-           mount_untouched "${part}" "${fstype}" "${mpoint}" "$(_osprober_option "${part}" "${fstype}" "${mpoint}")"; then
+        # The default subvolume of a btrfs, also with the system in another one: os-prober
+        # would write an entry for that without its subvolume, and it would not start. No
+        # entry and a warning (_verify_grub_config) is better.
+        if [[ -n "${fstype}" ]] && mount_untouched "${part}" "${fstype}" "${mpoint}"; then
             _OSPROBER_MOUNTS+=("${mpoint}")
             einfo "  Mounted ${part} at ${mpoint}"
         else
             rmdir "${mpoint}" 2>/dev/null || true
         fi
     done
-}
-
-# _osprober_option <partition> <fstype> <directory> — The subvolume os-prober has to see
-#
-# It looks for /etc/os-release where the partition is mounted, and knows nothing of
-# subvolumes. What a btrfs mounts by default need not be the system on it: Fedora is in
-# root, Debian in @rootfs. Empty when the default will do.
-_osprober_option() {
-    local file=""
-    [[ "$2" == "btrfs" ]] || return 0
-    mount_untouched "$1" "$2" "$3" || return 0
-    file=$(_os_releases "$3" 2 | head -1) || true
-    release_untouched "$3" || true
-    [[ -z "${file}" ]] || return 0
-    mount_untouched "$1" "$2" "$3" "subvolid=5" || return 0
-    file=$(_os_releases "$3" 4 | head -1) || true
-    release_untouched "$3" || true
-    file="${file#./}"
-    # A comma would end the option; such a name only means that nothing is found
-    if [[ "${file}" == ?*/etc/os-release && "${file}" != *,* ]]; then echo "subvol=${file%/etc/os-release}"; fi
 }
 
 # _unmount_osprober_mounts — Clean up temporary os-prober mounts
@@ -308,6 +311,7 @@ _unmount_osprober_mounts() {
         rmdir "${mpoint}" 2>/dev/null || true
     done
     _OSPROBER_MOUNTS=()
+    _unlock_untouched osprober-lock
 }
 
 # _verify_grub_config — Check that grub.cfg contains entries for all detected OSes
@@ -392,6 +396,7 @@ _verify_grub_config() {
 
     ewarn "GRUB may not have detected all operating systems:"
     ewarn "${missing_text}"
+    ewarn "A system on btrfs is left out on purpose, it could be hibernated. Shut it down properly, then run in Gentoo: grub-mkconfig -o /boot/grub/grub.cfg"
 
     # Nobody there to answer; it is in the log
     [[ "${NON_INTERACTIVE:-0}" != "1" ]] || return 0

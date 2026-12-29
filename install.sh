@@ -332,8 +332,10 @@ run_chroot_phase() {
         _do_chroot_phases
     else
         # Re-invoke ourselves inside chroot
+        local -a args=()
+        if [[ "${NON_INTERACTIVE:-0}" == "1" ]]; then args+=(--non-interactive); fi
         chroot_exec "${CHROOT_INSTALLER_DIR}/install.sh" __chroot_phase \
-            --config "${CHROOT_INSTALLER_DIR}/$(basename "${CONFIG_FILE}")"
+            --config "${CHROOT_INSTALLER_DIR}/$(basename "${CONFIG_FILE}")" "${args[@]}"
     fi
 }
 

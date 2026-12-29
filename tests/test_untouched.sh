@@ -140,9 +140,11 @@ for _sub in @ root @rootfs "my system" systems/arch .hidden; do
 done
 _fresh; _system @rootfs Somebody
 assert_eq "mounted by default is another subvolume, without a system" "[Somebody]" "$(mkdir -p "${T}/empty-dir"; ONLY_TOP="${T}/empty-dir" _scan)"
-_fresh; mkdir -p "${T}/plain/@/etc" "${T}/plain/@nix/store/abc-etc/etc" "${T}/plain/store/def-etc/etc"; : > "${T}/plain/@/etc/NIXOS"
+_fresh; mkdir -p "${T}/plain/@/etc" "${T}/plain/@nix/store/abc-etc/etc" "${T}/plain/store/def-etc/etc" "${T}/plain/store/.links"; : > "${T}/plain/@/etc/NIXOS"
 ln -s /etc/static/os-release "${T}/plain/@/etc/os-release"; echo 'PRETTY_NAME="Not a system"' | tee "${T}/plain/@nix/store/abc-etc/etc/os-release" > "${T}/plain/store/def-etc/etc/os-release"
 assert_eq "NixOS by its name, and nothing out of its store" "[NixOS]" "$(_scan)"
+_fresh; _system store "Somebody"; _system systems/store "Another"
+assert_eq "a system in a subvolume that is only called store" "[Somebody (also Another)]" "$(_scan)"
 _fresh; _system @ "Debian GNU/Linux 12"; _system old "Debian"
 assert_eq "a name that is the beginning of another is a name" "[Debian GNU/Linux 12 (also Debian)]" "$(_scan)"
 _fresh; _system a-backup "Debian of 2019"; _system root "Fedora"; _system zz "Fedora"
@@ -226,20 +228,21 @@ rmdir() { if [[ "$*" == *"/mnt/osprober-"* ]]; then return 0; fi; command rmdir 
 blkid() { echo xfs; }
 _fresh; MOUNT_FAILS=1; _mount_other_oses_for_osprober >/dev/null 2>&1
 assert_eq "by the filesystem they have" "protected -o ro,norecovery /dev/x1" "$(_mounts)"
-# os-prober looks for a system where the partition is mounted, and knows no subvolumes
-blkid() { echo btrfs; }
-_option() { _osprober_option /dev/x1 "${1:-btrfs}" "$(mktemp -d "${T}/look.XXXXXX")"; }
-_put() { command mkdir -p "$1/etc"; echo 'PRETTY_NAME="X"' > "$1/etc/os-release"; }
-_fresh; _put "${T}/plain/root"; assert_eq "Fedora in a subvolume: that one" "subvol=root" "$(_option)"
-assert_eq "…and all looks were untouched" "protected -o ro,rescue=nologreplay /dev/x1|protected -o ro,rescue=nologreplay,subvolid=5 /dev/x1" "$(_mounts)"
-_fresh; _put "${T}/plain/systems/arch"; assert_eq "deeper" "subvol=systems/arch" "$(_option)"
-_fresh; _put "${T}/plain"; assert_eq "what is mounted by default is a system: nothing to choose" "" "$(_option)"
-_fresh; assert_eq "nothing there" "" "$(_option)"
-_fresh; _put "${T}/plain/root"; assert_eq "no btrfs, no question" " " "$(_option ext4) $(_mounts)"
+# With subvol= os-prober would write an entry that does not start, and it would count as found
+blkid() { echo btrfs; }; _fresh; MOUNT_FAILS=1; _mount_other_oses_for_osprober >/dev/null 2>&1
+assert_eq "a btrfs as it is mounted by default" "protected -o ro,rescue=nologreplay /dev/x1" "$(_mounts)"
 # "Try again" in _verify_grub_config: the second time it is mounted already
 mount() { echo 1 > "${T}/is-mounted"; }; umount() { rm -f "${T}/is-mounted"; }; findmnt() { [[ -e "${T}/is-mounted" ]]; }; _device_in_use() { return 1; }
 _fresh; _mount_other_oses_for_osprober >/dev/null 2>&1; _first=$(cat "${T}/locked"); _mount_other_oses_for_osprober >/dev/null 2>&1; _unmount_osprober_mounts
 assert_eq "tried again, then unmounted: not left mounted or read-only" "1 0 gone" "${_first} $(cat "${T}/locked") $([[ -e "${T}/is-mounted" ]] && echo mounted || echo gone)"
+# The os-prober of Gentoo mounts every btrfs for writing
+lsblk() { printf '%s\n' '/dev/x1 xfs' '/dev/data btrfs' '/dev/mine btrfs' '/dev/used btrfs'; }; ROOT_PARTITION=/dev/mine; same_device() { [[ "$1" == "$2" ]]; }
+_device_in_use() { [[ "$1" == /dev/used ]]; }; blockdev() { [[ "$1" != --getro ]] && echo "$1 $2" >> "${T}/lock-log" || echo 0; }; : > "${T}/lock-log"; _saved="$(declare -p DETECTED_OSES)"; DETECTED_OSES=()
+_mount_other_oses_for_osprober >/dev/null 2>&1; echo mkconfig >> "${T}/lock-log"; _unmount_osprober_mounts
+assert_eq "no btrfs of somebody else can be written to meanwhile, also one with data only" "--setro /dev/data|mkconfig|--setrw /dev/data" "$(paste -sd'|' - < "${T}/lock-log")"
+eval "${_saved/declare -A/declare -gA}"; unset -f lsblk; source "${T}/stubs.sh"; _device_in_use() { return 1; }; ROOT_PARTITION=""
+mount() { echo 1 > "${T}/is-mounted"; }; umount() { rm -f "${T}/is-mounted"; }; findmnt() { [[ -e "${T}/is-mounted" ]]; }
+assert_eq "the chroot phase knows that nobody answers" "1" "$(sed -n '/^run_chroot_phase()/,/^}/p' "${SCRIPT_DIR}/install.sh" | grep -c 'then args+=(--non-interactive); fi')"
 blkid() { return 2; }; _fresh; _mount_other_oses_for_osprober >/dev/null 2>&1
 assert_eq "a filesystem nobody can name is not mounted" "0 gone" "${#_OSPROBER_MOUNTS[@]} $([[ -e "${T}/is-mounted" ]] && echo mounted || echo gone)"
 assert_eq "unattended: a missing entry is a warning, not a menu nobody answers" "1" \
@@ -284,6 +287,7 @@ assert_eq "what was not frozen is not thawed" "sync|-f TARGET" "$(_settle xfs NO
 # fsfreeze takes any directory: it would stop the disk of the running system
 assert_eq "a dry run freezes nothing" "" "$(_settle xfs DRY_RUN=1)"
 assert_eq "nor does a target that is not mounted" "sync" "$(_settle xfs NOT_MOUNTED=1)"
+assert_eq "a live system without findmnt: what the config says" "sync|-f TARGET|-u TARGET" "$(_settle "" 'FILESYSTEM=xfs; findmnt() { return 127; }')"
 unset -f fsfreeze sync mountpoint
 assert_eq "…right after the disks phase" "1" "$(grep -A1 '^    checkpoint_set "${phase_name}"$' "${SCRIPT_DIR}/tui/progress.sh" | grep -c 'if \[\[ "${phase_name}" == "disks" \]\]; then checkpoint_settle; fi')"
 
