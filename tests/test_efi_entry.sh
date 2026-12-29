@@ -20,7 +20,7 @@ _run() {
     ( export SYSFS="${T}/sys"; ESP_PARTITION=/dev/vdz1 ENTRIES="$2"
       blkid() { [[ -n "${NO_UUID:-}" ]] || echo "new-uuid"; }
       whole_disk_of() { echo /dev/vdz; }
-      efibootmgr() { if [[ $# -eq 0 ]]; then printf '%s\n' "${ENTRIES}"; else echo "efibootmgr $*" >&3; fi; }
+      efibootmgr() { if [[ "$*" == "-v" ]]; then printf '%s\n' "${ENTRIES}"; else echo "efibootmgr $*" >&3; fi; }
       try() { shift; "$@"; }
       ewarn() { echo "WARN $*" >&3; }; einfo() { [[ "$*" != *present* ]] || echo "INFO $*" >&3; }; elog() { :; }
       "$1" ) 3>&1 >/dev/null 2>&1
@@ -41,6 +41,7 @@ assert_eq "it cannot be checked: a warning, no guessing" "WARN Cannot check" "$(
 echo "=== The check at the end ==="
 assert_eq "an entry of another partition is no entry" "WARN No Gentoo EFI boot entry" "$(_run _verify_efi_entries "${OLD}" | cut -c1-29)"
 assert_eq "the right one is" "INFO Gentoo EFI boot entry present" "$(_run _verify_efi_entries "${NEW}")"
+assert_eq "it cannot be told: no false alarm" "WARN Cannot check" "$(NO_UUID=1 _run _verify_efi_entries "${NEW}" | cut -c1-17)"
 assert_eq "…also when it is the loader of Secure Boot" "INFO Gentoo EFI boot entry present" "$(_run _verify_efi_entries "${NEW/grubx64/shimx64}")"
 
 echo ""

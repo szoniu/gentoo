@@ -263,7 +263,8 @@ is_supported_arch() {
 ensure_dns() {
     local name
     for name in gentoo.org google.com; do
-        if timeout 5 getent hosts "${name}" &>/dev/null; then return 0; fi
+        # Time for the second nameserver too: by default the first gets 5 seconds
+        if RES_OPTIONS="timeout:2 attempts:1" timeout 15 getent hosts "${name}" &>/dev/null; then return 0; fi
     done
     if ! timeout 3 bash -c 'exec 3<>/dev/tcp/8.8.8.8/53' &>/dev/null && ! ping -c 1 -W 3 8.8.8.8 &>/dev/null; then
         ewarn "No network connectivity (even raw IP fails)"
@@ -271,7 +272,8 @@ ensure_dns() {
     fi
     # Network up but DNS broken — force working resolv.conf
     ewarn "DNS resolution failed, writing fallback nameservers"
-    printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n' > "${RESOLV_CONF:-/etc/resolv.conf}"
+    printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n' 2>/dev/null > "${RESOLV_CONF:-/etc/resolv.conf}" ||
+        ewarn "Cannot write ${RESOLV_CONF:-/etc/resolv.conf}"
 }
 
 # has_network — ping first, then HTTPS: many networks drop ICMP, and virtual machines too

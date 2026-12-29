@@ -43,6 +43,10 @@ _dns() {
 assert_eq "names resolve, ping dropped: nothing to do" "0 " "$(_dns 0 1)"
 assert_eq "names do not resolve, the network is up: nameservers" "0 nameserver 8.8.8.8" "$(_dns 1 0)"
 assert_eq "no network: the installer goes on to say so" "0 " "$(_dns 1 1)"
+assert_eq "resolv.conf cannot be written: the installer goes on" "0" \
+    "$( ( set +e; timeout() { [[ "$2" == bash ]]; }; RESOLV_CONF="${T}/no/such/dir/resolv.conf"; set -e; ensure_dns ) >/dev/null 2>&1; echo $?)"
+assert_eq "a dead first nameserver: there is time to ask the second" "yes" \
+    "$( ( timeout() { [[ "$1" -gt 10 && "${RES_OPTIONS:-}" == *timeout:2* ]]; }; ensure_dns && [[ ! -s "${T}/none" ]] ) >/dev/null 2>&1 && echo yes || echo no)"
 
 echo "=== NetworkManager without a desktop ==="
 # USE=dbus is global only with a desktop. Without one emerge refused to build

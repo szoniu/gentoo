@@ -69,33 +69,86 @@ _adopt_mounted_progress() {
     fi
     # A finished system mounted there is not progress, and checkpoints from before the
     # disks phase are none either
-    if [[ -e "${dir}/chroot" || -e "${dir}/finalize" ]]; then
-        # In the wizard this disk was chosen and ERASE typed. --install asks nothing, and a
-        # connection lost at the very end is enough to leave a finished system mounted.
-        if [[ "${MODE:-}" == "install" ]]; then
-            die "${MOUNTPOINT} holds a finished system (${mounted}), and this configuration would install over it. Nothing was changed. The system is ready: unmount it (umount -R ${MOUNTPOINT}) and reboot. To install over it all the same, unmount it and run --install again."
-        fi
-        return 1
-    fi
+    if _is_finished "${MOUNTPOINT}"; then return 1; fi
     local plain="${CHECKPOINT_DIR}"
     CHECKPOINT_DIR="${dir}"
     if ! _past_disks_phase; then CHECKPOINT_DIR="${plain}"; return 1; fi
     export CHECKPOINT_DIR
 }
 
-# _has_checkpoints — has this installer been at work in the root directory $1?
-_has_checkpoints() {
-    compgen -G "$1${CHECKPOINT_DIR_SUFFIX}/*" >/dev/null
+# _is_finished — does the root directory $1 hold a system this installer has finished?
+_is_finished() {
+    [[ -e "$1${CHECKPOINT_DIR_SUFFIX}/finalize" || -e "$1${CHECKPOINT_DIR_SUFFIX}/chroot" ]]
 }
 
-# _refuse_used_root — The manual scheme does not install over an installation of ours
+# _is_used_root — is there anything in the root directory $1 to install over?
+# The checkpoints lie in /tmp and do not live long once the system is in use.
+_is_used_root() {
+    compgen -G "$1${CHECKPOINT_DIR_SUFFIX}/*" >/dev/null ||
+        [[ -e "$1/etc/os-release" || -L "$1/etc/os-release" ]]
+}
+
+# _refuse_used_root — The manual scheme does not install over a system
 #
-# It formats nothing: the phases would run again over the system that is there, or the
-# rest of an interrupted one would be finished with new settings.
+# It formats nothing: the phases would run over the system that is there, or the rest of
+# an interrupted one would be finished with new settings. Asked twice, before anything is
+# done and, with "mounted", again afterwards: into a closed encrypted partition nobody can
+# look before it is opened.
 _refuse_used_root() {
     [[ "${PARTITION_SCHEME:-auto}" == "manual" && -n "${ROOT_PARTITION:-}" && "${DRY_RUN:-0}" != "1" ]] || return 0
-    with_installed_root "${ROOT_PARTITION}" "${FILESYSTEM:-ext4}" _has_checkpoints || return 0
-    die "${ROOT_PARTITION} holds an installation made by this installer, finished or interrupted, and manual partitioning does not format it. Nothing was changed. To go on with an interrupted one, run ./install.sh --resume. To install over it, format the partition first."
+    if [[ "${1:-}" == "mounted" ]]; then
+        _is_used_root "${MOUNTPOINT}" || return 0
+    else
+        with_installed_root "${ROOT_PARTITION}" "${FILESYSTEM:-ext4}" _is_used_root || return 0
+    fi
+    die "${ROOT_PARTITION} holds an installed or half-installed system, and manual partitioning does not format it. Nothing was changed. To go on with an interrupted installation, run ./install.sh --resume. To install over it, format the partition first."
+}
+
+# _finished_systems — What the partitions about to be erased hold, one per line
+#
+# Only what cannot be ruled out: a finished system, a closed encrypted partition, or a
+# disk that cannot be looked at.
+_finished_systems() {
+    local target part fstype list
+    case "${PARTITION_SCHEME:-auto}" in
+        auto)      target="${TARGET_DISK:-}" ;;
+        dual-boot) target="${ROOT_PARTITION:-}" ;;    # empty: a new one in free space
+        *)         target="" ;;
+    esac
+    [[ -n "${target}" ]] || return 0
+    if ! list=$(lsblk -nrpo NAME,FSTYPE "${target}" 2>/dev/null) || [[ -z "${list}" ]]; then
+        echo "${target}: cannot be looked at"
+        return 0
+    fi
+    while read -r part fstype; do
+        case "${fstype}" in
+            "") ;;
+            crypto_LUKS)
+                # Open, it has a child in this list
+                if [[ "$(lsblk -nrpo NAME "${part}" 2>/dev/null | wc -l)" -le 1 ]]; then
+                    echo "${part}: encrypted and closed, a system in it cannot be seen"
+                fi ;;
+            *) if with_installed_root "${part}" "${fstype}" _is_finished; then echo "${part}: a finished system"; fi ;;
+        esac
+    done <<< "${list}"
+}
+
+# _confirm_over_finished — --install erases a finished system only after ERASE
+#
+# In the wizard the disk was chosen and ERASE typed. --install asks nothing, and at the end
+# of an installation the target is unmounted before the last window: a connection lost there
+# and the command repeated used to format the system that had just been installed.
+_confirm_over_finished() {
+    [[ "${MODE:-}" == "install" && "${DRY_RUN:-0}" != "1" ]] || return 0
+    local found answer=""
+    found=$(_finished_systems)
+    [[ -n "${found}" ]] || return 0
+    if [[ "${NON_INTERACTIVE:-0}" != "1" ]]; then
+        answer=$(dialog_inputbox "Finished System Found" \
+            "This installation erases:\n\n${found}\n\nIf the installation has just ended, the system is ready: leave this empty and reboot.\n\nType ERASE to install over it:") || answer=""
+    fi
+    if [[ "${answer}" == "ERASE" ]]; then return 0; fi
+    die "The target of this configuration holds a finished system, or one cannot be ruled out: ${found//$'\n'/; }. Nothing was changed. If the installation has just ended, the system is ready: reboot. To install over it, run the installer without --non-interactive and type ERASE."
 }
 
 # _detect_and_handle_resume — Check for previous progress and ask user
@@ -140,6 +193,8 @@ _detect_and_handle_resume() {
     if [[ "${MODE:-}" == "resume" ]]; then
         die "Nothing was changed. To install from scratch, run ./install.sh"
     fi
+    # Without the checkpoints nothing would say whose files these are
+    _refuse_used_root
     checkpoint_clear
     return 1
 }
@@ -151,6 +206,8 @@ _validate_and_clean_checkpoints() {
         if checkpoint_reached "${cp_name}" && ! checkpoint_validate "${cp_name}"; then
             ewarn "Checkpoint '${cp_name}' failed validation — will re-run"
             rm -f "${CHECKPOINT_DIR}/${cp_name}"
+            # A kernel built again has another name: the menu and the signature follow it
+            if [[ "${cp_name}" == "kernel" ]]; then rm -f "${CHECKPOINT_DIR}/bootloader" "${CHECKPOINT_DIR}/secureboot"; fi
         fi
     done
 }
@@ -302,7 +359,6 @@ screen_progress() {
 
     # Check for previous progress and handle resume
     if ! _detect_and_handle_resume; then
-        _refuse_used_root
         einfo "Starting fresh installation"
     else
         einfo "Resuming installation from previous progress"
@@ -417,9 +473,13 @@ _execute_phase() {
             if [[ "${_KEEP_DISK}" == "1" ]]; then
                 ewarn "Resuming: keeping the partitions of ${TARGET_DISK:-?}, only mounting them"
             else
+                # After preflight: only now are all the tools for looking there
+                _refuse_used_root
+                _confirm_over_finished
                 disk_execute_plan
             fi
             mount_filesystems
+            if [[ "${_KEEP_DISK}" != "1" ]]; then _refuse_used_root mounted; fi
             checkpoint_migrate_to_target
             _save_config_to_target
             ;;

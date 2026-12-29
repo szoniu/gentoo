@@ -533,11 +533,12 @@ _do_chroot_phases() {
         system_finalize
         maybe_exec 'after_finalize'
         checkpoint_set "finalize"
-        # Only now: `finalize` says that this system is finished. The config carries hashes.
-        rm -f "${CONFIG_ON_TARGET}"
     else
         einfo "Skipping finalization (checkpoint reached)"
     fi
+    # Only now: `finalize` says that this system is finished. Both copies of the config
+    # carry password hashes: the one for --resume and the one this process was given.
+    rm -f "${CONFIG_ON_TARGET}" "${CONFIG_FILE}"
 
     einfo "=== All chroot phases complete ==="
 }

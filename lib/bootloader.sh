@@ -7,7 +7,8 @@ source "${LIB_DIR}/protection.sh"
 _efi_entries_here() {
     local partuuid entries
     partuuid=$(blkid -s PARTUUID -o value "${ESP_PARTITION:-}" 2>/dev/null) || partuuid=""
-    entries=$(efibootmgr 2>/dev/null) || entries=""
+    # Before version 18 the paths are shown only with -v
+    entries=$(efibootmgr -v 2>/dev/null) || entries=""
     if [[ -z "${partuuid}" || -z "${entries}" ]]; then return 1; fi
     grep -iF "${partuuid}" <<< "${entries}" || true
 }
@@ -459,7 +460,7 @@ _verify_efi_entries() {
     einfo "Verifying EFI boot entries..."
 
     local efi_output
-    efi_output=$(efibootmgr 2>/dev/null) || true
+    efi_output=$(efibootmgr -v 2>/dev/null) || true
 
     if [[ -z "${efi_output}" ]]; then
         ewarn "Could not read EFI boot entries"
@@ -476,7 +477,10 @@ _verify_efi_entries() {
             einfo "Gentoo (Secure Boot) EFI entry present"
         fi
     fi
-    if ! grep -iF '\EFI\Gentoo\' <<< "$(_efi_entries_here || true)" >/dev/null; then
+    local here
+    if ! here=$(_efi_entries_here); then
+        ewarn "Cannot check whether the firmware has an entry for ${ESP_PARTITION:-this disk}"
+    elif ! grep -iF '\EFI\Gentoo\' <<< "${here}" >/dev/null; then
         ewarn "No Gentoo EFI boot entry for ${ESP_PARTITION:-this disk} found — boot may fail"
     else
         einfo "Gentoo EFI boot entry present"

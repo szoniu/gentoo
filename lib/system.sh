@@ -214,6 +214,16 @@ _set_password_hash() {
         bash -c 'printf "%s:%s\n" "$1" "${_PASSWORD_HASH}" | chpasswd -e' -- "${user}"
 }
 
+# _complete_user — What useradd would have done for account $1, groups $2
+_complete_user() {
+    usermod -s /bin/bash -aG "$2" "$1" || return 1
+    local home
+    home=$(getent passwd "$1" | cut -d: -f6) || return 1
+    if [[ -n "${home}" && ! -d "${home}" ]]; then
+        cp -a /etc/skel "${home}" && chown -R "$1:$(id -g "$1")" "${home}" && chmod 700 "${home}"
+    fi
+}
+
 system_create_users() {
     einfo "Creating users..."
 
@@ -239,8 +249,13 @@ system_create_users() {
         done
         groups="${valid_groups:-wheel}"
 
-        # After a power cut later in this phase the account is already there
-        if ! id -u "${USERNAME}" &>/dev/null; then
+        # After a power cut in this phase the account is there, perhaps half-made. One of
+        # the system (games, operator) is not ours: useradd refuses it, and says so.
+        local uid
+        uid=$(id -u "${USERNAME}" 2>/dev/null) || uid=""
+        if [[ "${uid}" =~ ^[0-9]+$ && ${uid} -ge 1000 ]]; then
+            try "Completing user ${USERNAME}" _complete_user "${USERNAME}" "${groups}"
+        else
             try "Creating user ${USERNAME}" \
                 useradd -m -G "${groups}" -s /bin/bash "${USERNAME}"
         fi
@@ -253,9 +268,10 @@ system_create_users() {
         try "Installing sudo" emerge --quiet app-admin/sudo
 
         # Allow wheel group to use sudo
-        mkdir -p /etc/sudoers.d
-        echo "%wheel ALL=(ALL:ALL) ALL" > /etc/sudoers.d/wheel
-        chmod 0440 /etc/sudoers.d/wheel
+        local sudoers="${SUDOERS_DIR:-/etc/sudoers.d}"
+        mkdir -p "${sudoers}"
+        echo "%wheel ALL=(ALL:ALL) ALL" > "${sudoers}/wheel"
+        chmod 0440 "${sudoers}/wheel"
 
         einfo "User ${USERNAME} created with groups: ${groups}"
     fi

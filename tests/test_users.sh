@@ -16,18 +16,24 @@ assert_eq() {
 # _phase <is the account there> — what the phase does to it. useradd refuses an
 # account that exists, and that opened the recovery menu.
 _phase() {
-    ( ROOT_PASSWORD_HASH="" USERNAME=jan USER_PASSWORD_HASH=x USER_GROUPS=wheel THERE="$1"
-      getent() { :; }; emerge() { :; }; mkdir() { :; }; chmod() { :; }
-      id() { [[ "${THERE}" == yes ]]; }
-      try() { shift; [[ "$1" != useradd ]] || printf 'useradd ' >&3; }
+    ( rm -rf "${T}/home"; [[ -z "${HOME_THERE:-}" ]] || command mkdir -p "${T}/home/jan"
+      ROOT_PASSWORD_HASH="" USERNAME=jan USER_PASSWORD_HASH=x USER_GROUPS=wheel THERE="$1"
+      emerge() { :; }; mkdir() { :; }; chmod() { :; }
+      SUDOERS_DIR="${T}/sudoers"; command mkdir -p "${SUDOERS_DIR}"
+      id() { case "${THERE}" in no) return 1 ;; system) echo 33 ;; *) echo 1000 ;; esac; }
+      usermod() { printf 'groups:%s ' "$4" >&3; }; getent() { echo "jan:x:1000:1000::${T}/home/jan:/bin/bash"; }
+      cp() { printf 'home ' >&3; }; chown() { :; }
+      try() { shift; case "$1" in useradd) printf 'useradd ' >&3 ;; _complete_user) "$@" ;; esac; }
       _set_password_hash() { printf 'password' >&3; }
-      echo() { [[ "$*" == *wheel* ]] || builtin echo "$@"; }
       system_create_users ) 3>&1 >/dev/null 2>&1
 }
 
 echo "=== The accounts phase ==="
 assert_eq "a new account: made, then its password" "useradd password" "$(_phase no)"
-assert_eq "cut off after that and run again: only the password" "password" "$(_phase yes)"
+assert_eq "cut off after that and run again: groups made sure of, then the password" "groups:wheel password" "$(HOME_THERE=1 _phase yes)"
+assert_eq "cut off inside useradd: the home directory too" "groups:wheel home password" "$(_phase yes)"
+assert_eq "an account of the system by that name: useradd is to refuse it" "useradd password" "$(_phase system)"
+assert_eq "sudo for wheel, and nothing outside the test is written" "%wheel ALL=(ALL:ALL) ALL" "$(cat "${T}/sudoers/wheel")"
 
 echo ""
 echo "=== Results ==="
