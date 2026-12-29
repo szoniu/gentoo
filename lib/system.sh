@@ -219,9 +219,11 @@ _complete_user() {
     usermod -s /bin/bash -aG "$2" "$1" || return 1
     local home
     home=$(getent passwd "$1" | cut -d: -f6) || return 1
-    if [[ -n "${home}" && ! -d "${home}" ]]; then
-        cp -a /etc/skel "${home}" && chown -R "$1:$(id -g "$1")" "${home}" && chmod 700 "${home}"
-    fi
+    [[ -n "${home}" ]] || return 1
+    # Also when the directory is there: it is made first, and owned by root until the end
+    mkdir -p "${home}" || return 1
+    if [[ -d /etc/skel ]]; then cp -a /etc/skel/. "${home}/" || return 1; fi
+    chown -R "$1:$(id -g "$1")" "${home}" && chmod 700 "${home}"
 }
 
 system_create_users() {
@@ -250,10 +252,10 @@ system_create_users() {
         groups="${valid_groups:-wheel}"
 
         # After a power cut in this phase the account is there, perhaps half-made. One of
-        # the system (games, operator) is not ours: useradd refuses it, and says so.
+        # the system (games, nobody) is not ours: useradd refuses it, and says so.
         local uid
         uid=$(id -u "${USERNAME}" 2>/dev/null) || uid=""
-        if [[ "${uid}" =~ ^[0-9]+$ && ${uid} -ge 1000 ]]; then
+        if [[ "${uid}" =~ ^[0-9]+$ && ${uid} -ge 1000 && ${uid} -lt 60000 ]]; then
             try "Completing user ${USERNAME}" _complete_user "${USERNAME}" "${groups}"
         else
             try "Creating user ${USERNAME}" \

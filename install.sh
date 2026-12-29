@@ -536,9 +536,10 @@ _do_chroot_phases() {
     else
         einfo "Skipping finalization (checkpoint reached)"
     fi
-    # Only now: `finalize` says that this system is finished. Both copies of the config
-    # carry password hashes: the one for --resume and the one this process was given.
-    rm -f "${CONFIG_ON_TARGET}" "${CONFIG_FILE}"
+    # Only now: `finalize` says that this system is finished. The config carries password
+    # hashes: the copy for --resume and those next to the installer, whatever their names.
+    rm -f "${CONFIG_ON_TARGET}"
+    find "${CHROOT_INSTALLER_DIR}" -type f -name '*.conf' -exec rm -f {} + 2>/dev/null || true
 
     einfo "=== All chroot phases complete ==="
 }
