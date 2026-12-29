@@ -860,7 +860,9 @@ detect_installed_oses() {
 
     # Like a container: that nobody can look into it is enough to ask for ERASE
     for part in ${UNREADABLE_PARTITIONS}; do
-        DETECTED_OSES["${part}"]="Unreadable filesystem — contents unknown, not shut down properly"
+        # The second look at a btrfs can have found what the first one did not see
+        [[ -z "${DETECTED_OSES[${part}]:-}" ]] || continue
+        DETECTED_OSES["${part}"]="Unreadable filesystem — contents unknown"
         LINUX_DETECTED=1
     done
 

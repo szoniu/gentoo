@@ -173,15 +173,19 @@ _fresh; mkdir -p "${T}/plain/@/etc"; ln -s /etc/static/os-release "${T}/plain/@/
 assert_eq "a link that leads nowhere from here (NixOS)" "[Unknown Linux distribution]" "$(_scan)"
 if [[ $(id -u) -ne 0 ]]; then    # root reads everything
     _fresh; mkdir -p "${T}/plain/@rootfs/etc" "${T}/plain/@home"
-    assert_eq "a subvolume nobody can read: may be a system" "[Unreadable filesystem — contents unknown, not shut down properly] ${T}/btrfs.img" "$(DAMAGED=@rootfs _scan)"
-    assert_eq "…nor its etc: the same" "[Unreadable filesystem — contents unknown, not shut down properly] ${T}/btrfs.img" "$(DAMAGED=@rootfs/etc _scan)"
+    assert_eq "a subvolume nobody can read: may be a system" "[Unreadable filesystem — contents unknown] ${T}/btrfs.img" "$(DAMAGED=@rootfs _scan)"
+    assert_eq "…nor its etc: the same" "[Unreadable filesystem — contents unknown] ${T}/btrfs.img" "$(DAMAGED=@rootfs/etc _scan)"
     assert_eq "…nothing damaged: nothing to say" "[]" "$(_scan)"
 fi
-_fresh; MOUNT_FAILS=1; assert_eq "one that cannot be mounted at all: named once" "[Unreadable filesystem — contents unknown, not shut down properly] ${T}/btrfs.img" "$(_scan)"
+_fresh; MOUNT_FAILS=1; assert_eq "one that cannot be mounted at all: named once" "[Unreadable filesystem — contents unknown] ${T}/btrfs.img" "$(_scan)"
 printf '\001' | dd of="${T}/btrfs.img" bs=1 seek=$(( 65536 + 96 )) conv=notrunc status=none
+_fresh; _system @rootfs Somebody
+assert_eq "a log, and nothing at the first look, but a system at the second: that is what it is called" "[Somebody]" "$(ONLY_TOP="${T}/empty-dir" _scan | sed 's/\].*/]/')"
+_fresh; _detect_linux_on_partition /dev/x10 f2fs ""
+assert_eq "f2fs, nothing found: the kernel does not say what it skips, so nobody knows" " /dev/x10 protected -o ro,norecovery /dev/x10" "${UNREADABLE_PARTITIONS} $(_mounts)"
 _fresh; IN_USE="${T}/btrfs.img"; assert_eq "in use by the live system: a log is nothing unusual" "[]" "$(_scan)"
 _fresh; IN_USE="${T}/btrfs.img" IN_USE_HOW="ro,rescue=nologreplay"
-assert_eq "…unless it is mounted without the log" "[Unreadable filesystem — contents unknown, not shut down properly] ${T}/btrfs.img" "$(_scan)"; unset IN_USE_HOW
+assert_eq "…unless it is mounted without the log" "[Unreadable filesystem — contents unknown] ${T}/btrfs.img" "$(_scan)"; unset IN_USE_HOW
 unset -f lsblk; eval "$(declare -f _detect_esp | sed '1s/_detect_esp/detect_esp/')"
 # detect_installed_oses has started a new list
 UNREADABLE_PARTITIONS=" /dev/x6 /dev/x7"

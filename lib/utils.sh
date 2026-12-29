@@ -327,7 +327,11 @@ mount_untouched() {
 # mount is the answer. Not for btrfs: it can have a second disk, which is not locked, and
 # the log would be replayed through that one. There the superblock says it: log_root, 8
 # bytes at 96, is 0 without a log.
+#
+# Nor for f2fs: with something to recover it is mounted read-only all the same, and only
+# the log of the kernel says "skipping recovery" (6.12). So nobody can tell.
 journal_is_empty() {
+    if [[ "$2" == "f2fs" ]]; then return 1; fi
     if [[ "$2" == "btrfs" ]]; then
         [[ "$(od -An -tu8 -j $(( 65536 + 96 )) -N 8 "$1" 2>/dev/null | tr -d ' ')" == "0" ]]
         return
