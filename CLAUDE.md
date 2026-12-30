@@ -258,7 +258,7 @@ bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigd
 bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku (57 assertions)
 bash tests/test_untouched.sh     # Zaglądanie na cudze partycje niczego nie zapisuje (117 assertions)
 bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (62 assertions)
-bash tests/test_bundled_gum.sh   # Skąd jest uruchamiany gum: nowy katalog w każdym przebiegu, `PATH` bez zmian, sprzątanie po Ctrl-C i błędzie (24 assertions)
+bash tests/test_bundled_gum.sh   # Skąd jest uruchamiany gum: nowy katalog w każdym przebiegu, `PATH` bez zmian, sprzątanie po Ctrl-C i błędzie (26 assertions)
 bash tests/test_preflight.sh      # Sieć i DNS bez pinga, flaga dbus dla NetworkManagera (13 assertions)
 bash tests/test_users.sh          # Faza kont, także uruchomiona drugi raz (8 assertions)
 bash tests/test_efi_entry.sh      # Wpis UEFI dla tej partycji, także po wcześniejszej instalacji (13 assertions)

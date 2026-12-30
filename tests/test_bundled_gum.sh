@@ -31,7 +31,12 @@ fi
 
 # Started with SIGINT ignored, as by a CI runner, the installer could not trap it
 RESET_INT=()
-if env --default-signal=INT true 2>/dev/null; then RESET_INT=(env --default-signal=INT); fi
+for _try in "env --default-signal=INT" "perl -e \$SIG{INT}='DEFAULT';exec@ARGV"; do
+    read -ra _words <<< "${_try}"
+    if [[ -z "$( (trap '' INT; "${_words[@]}" bash -c 'kill -INT $$; echo ignored') 2>&1 )" ]]; then
+        RESET_INT=("${_words[@]}"); break
+    fi
+done
 
 # The whole installer with its own traps: only its last line, the call of main, is
 # replaced by the commands of the case.
@@ -61,13 +66,13 @@ NOGUM
     echo "${rc}"
 }
 # _left <case> — directories of gum still there after the run
-_left() { find "${T}/$1/tmp" -mindepth 1 -maxdepth 1 -name '*gum*' | wc -l; }
+_left() { find "${T}/$1/tmp" -mindepth 1 -maxdepth 1 -name '*gum*' | wc -l | tr -d " "; }
 _said() { cat "${T}/$1/$2" 2>/dev/null || true; }
 
 # init_dialog runs twice when --resume ends in the wizard
 # shellcheck disable=SC2016  # expanded by the installer under test
 USE='init_dialog; init_dialog; gum --version > "${CASE}/version"; echo "${GUM_CMD}" > "${CASE}/cmd"
-command ls -ld "${GUM_CMD%/*}" | cut -c1-10 > "${CASE}/mode"; find "${TMPDIR}" -maxdepth 1 -name "*gum*" | wc -l > "${CASE}/dirs"'
+command ls -ld "${GUM_CMD%/*}" | cut -c1-10 > "${CASE}/mode"; find "${TMPDIR}" -maxdepth 1 -name "*gum*" | wc -l | tr -d " " > "${CASE}/dirs"'
 
 echo "=== A new private directory for every run ==="
 assert_eq "the installer runs gum and ends well" "0" "$(_installer first "${USE}")"
@@ -104,6 +109,10 @@ echo "=== Nothing is left, however the installer ends ==="
     assert_eq "…and no directory" "1 0" "$(_said error dirs) $(_left error)"
     assert_eq "Ctrl-C: its exit code" "130" "$(_installer int "${USE}; kill -INT \$\$; sleep 5")"
     assert_eq "…and no directory" "1 0" "$(_said int dirs) $(_left int)"
+    # rm fails: the rest of the cleanup is still done, and the exit code stays
+    assert_eq "the directory cannot be deleted: its exit code" "3" \
+        "$(_installer stuck 'release_all_untouched() { echo done > "${CASE}/rest"; }; init_dialog; rm() { return 1; }; exit 3')"
+    assert_eq "…and the rest is cleaned up" "done" "$(_said stuck rest)"
     assert_eq "TERM: its exit code" "143" "$(_installer term "${USE}; kill -TERM \$\$; sleep 5")"
     assert_eq "…and no directory" "1 0" "$(_said term dirs) $(_left term)"
 }
@@ -112,12 +121,12 @@ echo "=== Without gum ==="
 mkdir "${T}/data"; head -c 100000 "${SCRIPT_DIR}/data/gum.tar.gz" > "${T}/data/gum.tar.gz"
 # shellcheck disable=SC2016
 _installer damaged 'DATA_DIR="${T}/data"; rc=0; _try_gum_backend || rc=$?; echo "${rc} ${GUM_CMD:-none}" > "${CASE}/tried"
-find "${TMPDIR}" -maxdepth 1 -name "*gum*" | wc -l > "${CASE}/dirs"' > /dev/null
+find "${TMPDIR}" -maxdepth 1 -name "*gum*" | wc -l | tr -d " " > "${CASE}/dirs"' > /dev/null
 assert_eq "a damaged archive: another backend" "1 none" "$(_said damaged tried)"
 assert_eq "…and its directory is gone at once" "0" "$(_said damaged dirs)"
 # shellcheck disable=SC2016
 GUM_BACKEND=0 _installer off 'rc=0; _try_gum_backend || rc=$?; echo "${rc}" > "${CASE}/tried"
-find "${TMPDIR}" -maxdepth 1 -name "*gum*" | wc -l > "${CASE}/dirs"' > /dev/null
+find "${TMPDIR}" -maxdepth 1 -name "*gum*" | wc -l | tr -d " " > "${CASE}/dirs"' > /dev/null
 assert_eq "GUM_BACKEND=0: nothing is unpacked" "1 0" "$(_said off tried) $(_said off dirs)"
 
 echo "=== Only what this process has unpacked is removed ==="
