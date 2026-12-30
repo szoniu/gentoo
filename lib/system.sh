@@ -138,7 +138,7 @@ generate_fstab() {
                             local subvol="${parts[$idx]}"
                             local mpoint="${parts[$((idx + 1))]}"
                             [[ "${subvol}" == "@" ]] && continue
-                            echo "UUID=${root_uuid}   ${mpoint}          btrfs   subvol=${subvol},compress=zstd,noatime,defaults  0 2"
+                            echo "UUID=${root_uuid}   ${mpoint}          btrfs   subvol=${subvol// /\\040},compress=zstd,noatime,defaults  0 2"
                         done
                     fi
                     ;;
@@ -216,8 +216,11 @@ _set_password_hash() {
 
 # _complete_user — What useradd would have done for account $1, groups $2
 _complete_user() {
+    local home gid
+    # useradd writes /etc/passwd first and /etc/group after it
+    gid=$(id -g "$1") || return 1
+    getent group "${gid}" >/dev/null || groupadd -g "${gid}" "$1" || return 1
     usermod -s /bin/bash -aG "$2" "$1" || return 1
-    local home
     home=$(getent passwd "$1" | cut -d: -f6) || return 1
     [[ -n "${home}" ]] || return 1
     # Also when the directory is there: it is made first, and owned by root until the end
@@ -226,8 +229,27 @@ _complete_user() {
     chown -R "$1:$(id -g "$1")" "${home}" && chmod 700 "${home}"
 }
 
+# _drop_account_leftovers — What a power cut leaves behind useradd and chpasswd
+#
+# They write a new /etc/shadow next to the old one (shadow.cioXXXXXX) and rename it. Cut in
+# between, the finished system would keep a copy with password hashes for good. Nobody else
+# changes accounts in there, so a lock is a leftover, too, and with the number of a living
+# process in it useradd would refuse to work.
+_drop_account_leftovers() {
+    local file left
+    for file in passwd shadow group gshadow subuid subgid; do
+        for left in "${SYS_ROOT:-}/etc/${file}".cio?????? "${SYS_ROOT:-}/etc/${file}+" "${SYS_ROOT:-}/etc/${file}".[0-9]* "${SYS_ROOT:-}/etc/${file}.lock"; do
+            # A lock has the number of a process: passwd.4711. passwd.20261230 or shadow.1.bak
+            # is a copy somebody has made.
+            if [[ "${left##*/}" =~ \.[0-9] && ! "${left##*/}" =~ \.[0-9]{1,7}$ ]]; then continue; fi
+            if [[ -f "${left}" || -L "${left}" ]]; then try "Removing ${left}" rm -f "${left}"; fi
+        done
+    done
+}
+
 system_create_users() {
     einfo "Creating users..."
+    _drop_account_leftovers
 
     # Set root password
     if [[ -n "${ROOT_PASSWORD_HASH:-}" ]]; then

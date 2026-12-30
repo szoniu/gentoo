@@ -17,7 +17,7 @@ chroot_setup() {
     chroot_teardown 2>/dev/null || true
 
     # Bind mount /proc
-    try "Mounting /proc" mount --types proc /proc "${MOUNTPOINT}/proc"
+    try "Mounting /proc" mount -t proc /proc "${MOUNTPOINT}/proc"
 
     # Bind mount /sys
     try "Mounting /sys" mount --rbind /sys "${MOUNTPOINT}/sys"
@@ -78,8 +78,9 @@ chroot_exec() {
     fi
 
     # Pass LIVE_OUTPUT so try() inside chroot shows output on terminal via tee
+    # Not "LIVE_OUTPUT=1 command": before a { or an if that is a syntax error
     local env_prefix=""
-    [[ "${LIVE_OUTPUT:-0}" == "1" ]] && env_prefix="LIVE_OUTPUT=1 "
+    [[ "${LIVE_OUTPUT:-0}" == "1" ]] && env_prefix="export LIVE_OUTPUT=1; "
 
     chroot "${MOUNTPOINT}" /bin/bash -c "${env_prefix}${cmd}"
 }

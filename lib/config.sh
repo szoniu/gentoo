@@ -246,7 +246,8 @@ validate_config() {
     fi
 
     # --- Cross-field logic ---
-    if [[ "${SWAP_TYPE:-}" == "partition" || "${SWAP_TYPE:-}" == "file" ]] && \
+    # A partition that exists has its size
+    if [[ ( "${SWAP_TYPE:-}" == "partition" && -z "${SWAP_PARTITION:-}" ) || "${SWAP_TYPE:-}" == "file" ]] && \
        [[ -z "${SWAP_SIZE_MIB:-}" || "${SWAP_SIZE_MIB:-0}" -le 0 ]]; then
         errors+=("SWAP_TYPE=${SWAP_TYPE} requires SWAP_SIZE_MIB > 0")
     fi

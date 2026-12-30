@@ -714,6 +714,8 @@ main() {
             # First, because there may be more than one installation to choose from
             init_dialog
             try_resume_from_disk || resume_rc=$?
+            local not_looked_into=""
+            if [[ -n "${RESUME_UNREADABLE}" ]]; then not_looked_into="\n\nNot looked into, cannot be mounted: ${RESUME_UNREADABLE}"; fi
 
             case ${resume_rc} in
                 0)
@@ -730,7 +732,7 @@ main() {
                         fi
                     done
                     dialog_msgbox "Resume: Data Recovered" \
-                        "Found previous installation on ${RESUME_FOUND_PARTITION}.\n\nDisk: ${TARGET_DISK}\nEFI:  ${ESP_PARTITION:-?}\nHost: ${HOSTNAME:-?}\n\nRecovered config and checkpoints:\n\n${completed_list}\nResuming installation..." || true
+                        "Found previous installation on ${RESUME_FOUND_PARTITION}.\n\nDisk: ${TARGET_DISK}\nEFI:  ${ESP_PARTITION:-?}\nHost: ${HOSTNAME:-?}${not_looked_into}\n\nRecovered config and checkpoints:\n\n${completed_list}\nResuming installation..." || true
 
                     screen_progress
                     run_post_install
@@ -742,6 +744,8 @@ main() {
 
                     if [[ ${infer_rc} -eq 0 ]]; then
                         # Sufficient config inferred — save and proceed
+                        SWAP_TYPE="${SWAP_TYPE:-zram}"   # not known: what the wizard offers first
+                        export SWAP_TYPE
                         _adopt_found_installation
 
                         local inferred_summary=""
@@ -750,6 +754,7 @@ main() {
                         inferred_summary+="Filesystem: ${FILESYSTEM:-?}\n"
                         inferred_summary+="Init: ${INIT_SYSTEM:-?}\n"
                         inferred_summary+="ESP: ${ESP_PARTITION:-?}\n"
+                        inferred_summary+="Swap: ${SWAP_TYPE}\n"
                         [[ -n "${HOSTNAME:-}" ]] && inferred_summary+="Hostname: ${HOSTNAME}\n"
                         [[ -n "${TIMEZONE:-}" ]] && inferred_summary+="Timezone: ${TIMEZONE}\n"
                         [[ -n "${LOCALE:-}" ]] && inferred_summary+="Locale: ${LOCALE}\n"
@@ -765,14 +770,14 @@ main() {
                         done
 
                         dialog_msgbox "Resume: Config Inferred" \
-                            "Found checkpoints on ${RESUME_FOUND_PARTITION} (no config file).\n\nInferred configuration:\n${inferred_summary}\nCompleted phases:\n${completed_list}\nResuming installation..." || true
+                            "Found checkpoints on ${RESUME_FOUND_PARTITION} (no config file).${not_looked_into}\n\nInferred configuration:\n${inferred_summary}\nCompleted phases:\n${completed_list}\nResuming installation..." || true
 
                         screen_progress
                         run_post_install
                     else
                         # Partial inference — pre-filled wizard
                         dialog_msgbox "Resume: Partial Recovery" \
-                            "Found checkpoints on ${RESUME_FOUND_PARTITION} but could not fully infer configuration.\n\nSome fields have been pre-filled from the installed system.\nPlease complete the wizard. Completed phases will be skipped automatically." || true
+                            "Found checkpoints on ${RESUME_FOUND_PARTITION} but could not fully infer configuration.\n\nSome fields have been pre-filled from the installed system.\nPlease complete the wizard. Completed phases will be skipped automatically.${not_looked_into}" || true
 
                         run_configuration_wizard
                         screen_progress
@@ -782,10 +787,10 @@ main() {
                 2)
                     # Not a reason to offer a new installation: --resume never gets
                     # to partitioning, whatever it finds
-                    die "No interrupted installation was found on any connected disk. Nothing was changed. If its root is inside LVM or an encrypted container, open that first. To install, run ./install.sh"
+                    die "No interrupted installation was found on any connected disk. ${RESUME_CHANGED:-Nothing was changed.} If its root is inside LVM or an encrypted container, open that first. To install, run ./install.sh"
                     ;;
                 3)
-                    die "${RESUME_PROBLEM} Nothing was changed. To install from scratch, run ./install.sh"
+                    die "${RESUME_PROBLEM} ${RESUME_CHANGED:-Nothing was changed.} To install from scratch, run ./install.sh"
                     ;;
             esac
             ;;

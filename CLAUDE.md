@@ -174,6 +174,13 @@ Dla btrfs dodaje `rootflags=subvol=@` (lub innego subvol jeśli `BTRFS_SUBVOLUME
 - **„Nic nie znaleziono” wolno powiedzieć tylko wtedy, gdy naprawdę zajrzano wszędzie:** brak roota, `lsblk` albo `blkid`, partycja nie do zamontowania i zamknięty kontener mają własny komunikat (`RESUME_PROBLEM`, kod 3), bo tamten odsyła do nowej instalacji.
 - **Kto opróżnia dysk docelowy, kasuje też punkty faz, których praca właśnie zniknęła** (`checkpoint_drop_from stage3_extract`). Inaczej jądro i konta byłyby pominięte na pustym systemie. Przed `rm -rf` nic nie może być zamontowane pod spodem.
 - **Na cudzą partycję zagląda się przez `mount_untouched` … `release_untouched`, nigdy przez `mount -o ro`** (void#56): montowanie do odczytu odtwarza dziennik ext4, xfs i btrfs, czyli zapisuje, a pod zahibernowanym systemem niszczy to jego pliki. Partycja jest tylko do odczytu aż do odmontowania, po Ctrl+C zwalnia ją `cleanup` (`UNTOUCHED_LIST`). Z dziennikiem montowana jest tylko nasza niedokończona instalacja (`_is_resumable`); punkty kontrolne stawia na miejsce `checkpoint_settle`, bo xfs trzyma je do pół minuty w dzienniku. `fsfreeze` zatrzymuje dysk, na którym leży podany katalog, więc nigdy na sucho i tylko na punkcie montowania.
+- **Bez dziennika widać mniej, niż jest,** więc „nic tu nie ma” wymaga pustego dziennika (`journal_knows_more`): `--resume` pyta o niezamkniętą partycję, zanim powie, że nic nie znalazł, a tryb ręczny odmawia, zanim ją zamontuje.
+- **xfs bez dziennika bywa nie do odczytania** (void#57): katalog z punktami kontrolnymi w połowie zmiany daje błąd, a nie „nie ma”. Dlatego `checkpoint_set` za każdym razem woła `checkpoint_settle`, a gdy mimo to katalogu nie da się otworzyć (`_is_half_written`), `--resume` pyta, czyja to partycja, i dopiero po „tak” odtwarza dziennik.
+- **Odpowiedź `dialog_yesno` ma trzy wartości:** 0 tak, 1 nie, wyżej Esc, czyli „wstecz”. `&& x || y` i `if … else` robią z Esc „nie”: tak wyłączało się szyfrowanie. Nigdy w `$(…)`, okno rysuje na stdout. Funkcja, która pokazuje okno, oddaje wynik zmienną, nie przez stdout.
+- **Wpis UEFI liczy się dopiero, gdy jest aktywny (`*`) i w `BootOrder`**, a na dysku z MBR `blkid` i `efibootmgr` piszą partycję inaczej (`_efi_entries_here`).
+- **Czego dysk nie mówi, o to się pyta:** partycja swap dopiero po „tak”, chyba że na dysku nie ma niczego poza naszym rootem, ESP i swapem (`_disk_is_ours`; zaszyfrowany sąsiad nie ma nazwy, a swap ma), subwolumin spoza układu z pytaniem o punkt montowania (puste = zostaw), a brak swapu przed jego fazą to „nie wiadomo”, nie `none`. Inny system na tym samym dysku znaczy dual-boot (`scheme_from_neighbours`).
+- **Po `useradd` i `chpasswd` przerwanych odcięciem prądu zostaje kopia `/etc/shadow` z hashami** (`shadow.cioXXXXXX`, w starszych wersjach `shadow+`) i blokada, przez którą `useradd` odmawia pracy. Sprząta je `_drop_account_leftovers`. Próba z prawdziwymi narzędziami: `tests/e2e/accounts.sh` (Docker).
+- **Pusta lista modułów jądra po odcięciu prądu Gentoo nie dotyczy** (zmierzone 30.12.2026): powtórzona faza robi `emerge` od nowa, `gentoo-kernel-bin` odbudowuje `modules.dep` przed obrazem. Sam `dracut` z pustą listą daje obraz bez modułów i kod 0, więc nie wołaj go bez `depmod`.
 - **`os-prober` w Gentoo montuje każdy btrfs do zapisu** (łatka `btrfs-subvolume-detection`, 1.85), więc na czas `grub-mkconfig` cudze btrfs są zablokowane (`_lock_neighbours`). Znajduje mimo to te same systemy, także nagle wyłączony, z dobrym subwoluminem: taki widzi przez nasz podgląd bez dziennika, więc jedno bez drugiego nie wystarcza (`tests/e2e/os-prober.sh`). System z wpisami w `/boot/loader/entries` (Fedora) nie dostaje na btrfs wpisu ani z blokadą, ani bez. W gotowym systemie blokady nie ma: przed `grub-mkconfig` inne systemy muszą być wyłączone bez hibernacji.
 - **„Nic nie znaleziono” znaczy, że naprawdę niczego nie ma.** Systemu szuka się w każdym subwoluminie btrfs (`_os_releases`), nie według listy nazw. Czego nie da się przeczytać, jest w `UNREADABLE_PARTITIONS` i wymaga `ERASE`, jak LUKS.
 - **Testy zaślepiają polecenia** (`lsblk`, `mount`, `findmnt`, `blkid`), nie funkcje instalatora, i w kodzie nie ma gałęzi „tylko dla testów”: osobna droga ukrywała błędy samego montowania.
@@ -246,20 +253,20 @@ bash tests/test_hardware.sh      # CPU march + GPU database (32 assertions)
 bash tests/test_disk.sh          # Disk planning dry-run with sfdisk (21 assertions)
 bash tests/test_makeconf.sh      # make.conf generation (35 assertions)
 bash tests/test_checkpoint.sh    # Checkpoint validate + migrate (26 assertions)
-bash tests/test_resume.sh        # Wznowienie: skan, cudze i ukończone systemy, nazwy partycji po zmianie dysków (105 assertions)
-bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigdy (60 assertions)
-bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku (45 assertions)
-bash tests/test_untouched.sh     # Zaglądanie na cudze partycje niczego nie zapisuje (112 assertions)
-bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (51 assertions)
+bash tests/test_resume.sh        # Wznowienie: skan, cudze i ukończone systemy, nazwy partycji po zmianie dysków (134 assertions)
+bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigdy (64 assertions)
+bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku (57 assertions)
+bash tests/test_untouched.sh     # Zaglądanie na cudze partycje niczego nie zapisuje (117 assertions)
+bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (62 assertions)
 bash tests/test_preflight.sh      # Sieć i DNS bez pinga, flaga dbus dla NetworkManagera (13 assertions)
-bash tests/test_users.sh          # Faza kont, także uruchomiona drugi raz (6 assertions)
-bash tests/test_efi_entry.sh      # Wpis UEFI dla tej partycji, także po wcześniejszej instalacji (8 assertions)
+bash tests/test_users.sh          # Faza kont, także uruchomiona drugi raz (8 assertions)
+bash tests/test_efi_entry.sh      # Wpis UEFI dla tej partycji, także po wcześniejszej instalacji (13 assertions)
 bash tests/test_multiboot.sh     # Multi-boot: detekcja OS-ów, LUKS/LVM, wykluczenia EFI, nośnik live (dm/loop), pomijanie ESP nośnika, czyszczenie po wipe (67 assertions)
-bash tests/test_infer_config.sh  # Config inference from installed system (59 assertions)
+bash tests/test_infer_config.sh  # Config inference from installed system (64 assertions)
 bash tests/test_hybrid_gpu.sh    # Hybrid GPU + ASUS ROG + recommendation (27 assertions)
 bash tests/test_validate.sh      # Config validation before install: nośnik live, detekcja poza kreatorem, override związany z dyskiem (41 assertions)
 bash tests/test_secrets.sh       # Hashe haseł: nie w logu ani w argumentach, log i preset 0600 (9 assertions)
-bash tests/test_preset_wizard.sh # Kreator po presecie: przeskok, droga wstecz, pakiety, btrfs, czekanie po sfdisk, gum (48 assertions)
+bash tests/test_preset_wizard.sh # Kreator po presecie: przeskok, droga wstecz, pakiety, btrfs, czekanie po sfdisk, gum (50 assertions)
 bash tests/test_shrink.sh        # Shrink + dual-boot: akcje krytyczne, read-back, resolver nowej partycji, konsumpcja TRY_NO_CONTINUE na pty, realny parser sfdisk (78 assertions)
 bash tests/test_surface.sh       # Surface detection, config vars, kernel types, inference (25 assertions)
 bash tests/test_peripherals.sh   # Peripheral detection, config vars, inference (38 assertions)
@@ -267,6 +274,7 @@ bash tests/test_umpc.sh          # UMPC detection (GPD/Chuwi) + GRUB cmdline (36
 bash tests/test_kernel_config.sh # _patch_kernel_config: promocja =m→=y, brak downgrade'u, WWAN/IOSM, xe/i915, pinctrl, Framework EC, idempotencja (41 assertions)
 bash tests/test_local_scope.sh  # Zmienne `local` referowane spoza deklarującej je funkcji — cała lib/ + tui/ (2 assertions)
 
+bash tests/e2e/accounts.sh       # Konto i hashe po odcięciu prądu, prawdziwe useradd i chpasswd (Docker)
 bash tests/e2e/look.sh           # TYLKO w maszynie testowej, jako root: sumy ext4, xfs, btrfs, f2fs i ntfs po zaglądaniu
 bash tests/e2e/os-prober.sh      # TYLKO w maszynie testowej: prawdziwy os-prober z łatkami Gentoo obok systemów na btrfs
 bash tests/shellcheck.sh         # Lint wszystkich *.sh (severity=warning, excl. SC1091/2034/2154/1090/2155)

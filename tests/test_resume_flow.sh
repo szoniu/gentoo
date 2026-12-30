@@ -56,6 +56,8 @@ echo "=== What main does with the result of the scan ==="
 # mode. The disk was /dev/sda when the config was written and it is /dev/sdb now.
 _main() {
     _installer "is_root() { ${ROOT:-true}; }; init_dialog() { :; }
+        detect_esp() { ESP_PARTITIONS=(/dev/sdb1); }
+        detect_installed_oses() { declare -gA DETECTED_OSES=(${OSES:-}); serialize_detected_oses; }
         try_resume_from_disk() {
             RESUME_PROBLEM='Several found.' RESUME_FOUND_PARTITION=$2 RESUME_FOUND_FSTYPE=ext4
             mkdir -p \"\${CHECKPOINT_DIR}\"; touch \"\${CHECKPOINT_DIR}/disks\"; echo \"DATA IN \${CHECKPOINT_DIR}\"
@@ -63,7 +65,7 @@ _main() {
         infer_config_from_partition() { [[ -z \"\${INFER_FAILS:-}\" ]] || return 1; ROOT_PARTITION=/dev/sda2 ESP_PARTITION=/dev/sda1 TARGET_DISK=/dev/sda SWAP_TYPE=zram; }
         lsblk() { [[ \"\$1\" != -nsrpo ]] || echo \"\$(_partition_to_disk \"\${*: -1}\") disk\"; }
         dialog_msgbox() { return 1; }; run_wizard() { echo WIZARD; TARGET_DISK=\${WIZARD_DISK:-/dev/sdc}; ROOT_PARTITION=\${WIZARD_ROOT:-}; }; release_mountpoint() { :; }
-        screen_progress() { echo \"PROGRESS \${MODE} root=\${ROOT_PARTITION:-} esp=\${ESP_PARTITION:-} disk=\${TARGET_DISK} \$(command ls \"\${CHECKPOINT_DIR}\" 2>/dev/null) config=\$(grep -c ESP_PARTITION=./dev/sdb1 \"\${CONFIG_FILE}\")\"; }
+        screen_progress() { echo \"SCHEME \${PARTITION_SCHEME:-} reuse=\${ESP_REUSE:-} windows=\${WINDOWS_DETECTED:-0} swap=\${SWAP_TYPE:-}\"; echo \"PROGRESS \${MODE} root=\${ROOT_PARTITION:-} esp=\${ESP_PARTITION:-} disk=\${TARGET_DISK} \$(command ls \"\${CHECKPOINT_DIR}\" 2>/dev/null) config=\$(grep -c ESP_PARTITION=./dev/sdb1 \"\${CONFIG_FILE}\")\"; }
         run_post_install() { :; }; ${3:-} main" --resume || echo "CODE $?"
 }
 _progress() { grep -o 'PROGRESS.*' <<< "$1" || true; }
@@ -85,6 +87,22 @@ assert_contains "wizard, that partition kept: still a resume" "PROGRESS resume r
 out=$(INFER_FAILS=1 _main 1 /dev/sdb2)
 assert_eq "wizard, another disk: a new installation without the old checkpoints" "PROGRESS full root= esp= disk=/dev/sdc" \
     "$(_progress "${out}" | sed 's/esp=[^ ]*/esp=/; s/  *config=.*//')"
+# The one that could not be looked into can be the right one, so it is said where the
+# user is about to say yes
+_shows='RESUME_UNREADABLE=/dev/sda7; dialog_msgbox() { echo "BOX $2"; };'
+assert_contains "a partition that cannot be mounted is named before going on" "cannot be mounted: /dev/sda7" "$(_main 0 /dev/sdb2 "${_shows}" | grep BOX)"
+assert_contains "…also when the config is worked out" "cannot be mounted: /dev/sda7" "$(_main 1 /dev/sdb2 "${_shows}" | grep BOX)"
+assert_contains "…or filled in with the wizard" "cannot be mounted: /dev/sda7" "$(INFER_FAILS=1 _main 1 /dev/sdb2 "${_shows}" | grep BOX)"
+# The config is lost and Windows is on the same disk, next to the root. The auto scheme
+# would have erased it, so this is a dual-boot; without that GRUB does not look for it.
+_scheme() { grep -o 'SCHEME.*' <<< "$1" || true; }
+_infers='infer_config_from_partition() { ROOT_PARTITION=/dev/sdb2 ESP_PARTITION=/dev/sdb1 TARGET_DISK=/dev/sdb; RESUME_HAS_CONFIG=0; _infer_partition_scheme; };'
+out=$(OSES="[/dev/sdb3]=Windows [/dev/sdb2]=Gentoo" _main 1 /dev/sdb2 "${_infers}")
+assert_eq "worked out next to another system on the same disk: dual-boot" "SCHEME dual-boot reuse=yes windows=1 swap=zram" "$(_scheme "${out}")"
+out=$(OSES="[/dev/sdb2]=Gentoo" _main 1 /dev/sdb2 "${_infers}")
+assert_eq "…the half-installed system is not another system" "SCHEME auto reuse= windows=0 swap=zram" "$(_scheme "${out}")"
+out=$(OSES="[/dev/sdc3]=Windows" _main 1 /dev/sdb2 "${_infers}")
+assert_eq "…and one on another disk says nothing about this one" "SCHEME auto reuse= windows=1 swap=zram" "$(_scheme "${out}")"
 rm -f "${CONFIG_FILE}"
 out=$(_main 2 "")
 assert_contains "nothing found: stop" "No interrupted installation was found" "${out}"
@@ -174,18 +192,21 @@ _screen() {
         dialog_inputbox() { echo "type:$1" >> "${T}/said"; _next; }
         dialog_msgbox() { echo "box:$1" >> "${T}/said"; }
         dialog_yesno() { echo "ask:$1" >> "${T}/said"; }
-        lsblk() { if [[ "$1" == -nsrpo ]]; then echo "$(_partition_to_disk "${*: -1}") disk"; fi; }
+        lsblk() { if [[ "$1" == -nsrpo ]]; then echo "$(_partition_to_disk "${*: -1}") disk"; elif [[ "$*" == "-lnpo PATH,FSTYPE "* ]]; then printf '%s swap\n' ${SWAPS:-}
+                  elif [[ "$*" == "-lnpo PATH,TYPE,FSTYPE "* ]]; then printf '%s\n' "/dev/dysk disk" "/dev/dysk1 part vfat" "/dev/dysk5 part ext4" ${FOREIGN:+"/dev/dysk4 part ${FOREIGN}"} ${SWAPS:+"${SWAPS} part swap"}; fi; }
         _get_partition_info_for_dialog() { part_items=(/dev/dysk2 "x"); declare -gA DANGEROUS_PARTITIONS=(); }
         AVAILABLE_DISKS=("dysk|60G|test|sata" "stary|60G|test|sata") LINUX_DETECTED=1 WINDOWS_DETECTED=0 LIVE_MEDIUM_DISK=""
         RESUME_FSTAB="${FSTAB:-}"; declare -gA DETECTED_OSES=(); if [[ -n "${OS_ON:-}" ]]; then DETECTED_OSES["${OS_ON}"]=Windows; fi
         read -ra ESP_PARTITIONS <<< "${ESPS:-}"; unset PARTITION_SCHEME ESP_REUSE SHRINK_PARTITION
         ROOT_PARTITION="${RESUME_FOUND_PARTITION:-}" ESP_PARTITION="${READ_ESP:-}" SWAP_PARTITION="${READ_SWAP:-}" ROOT_UUID=old
         disk_get_largest_free_mib() { echo 999999; }
-        resume_remember
+        SWAP_TYPE="${READ_TYPE:-}" SWAP_SIZE_MIB=""; [[ -n "${SWAP_TYPE}" ]] || unset SWAP_TYPE
+        resume_remember; if [[ -n "${PRESET_TYPE:-}" ]]; then SWAP_TYPE="${PRESET_TYPE}" SWAP_SIZE_MIB=7; fi
         while [[ -s "${ANSWERS}" ]]; do
             before=$(wc -l < "${ANSWERS}"); rc=0; screen_disk_select >/dev/null 2>&1 || rc=$?
             [[ $(wc -l < "${ANSWERS}") -lt ${before} ]] || break
         done
+        if [[ -n "${SHOW_SWAP:-}" ]]; then echo "${SWAP_TYPE:-unknown}:${SWAP_PARTITION:-}${SWAP_SIZE_MIB:+ ${SWAP_SIZE_MIB}}"; exit 0; fi
         echo "$(paste -sd'|' "${T}/said") => rc=${rc} ${PARTITION_SCHEME:-} esp=${ESP_PARTITION:-} root=${ROOT_PARTITION:-} swap=${SWAP_PARTITION:-} uuid=${ROOT_UUID:-}"
     )
 }
@@ -196,6 +217,13 @@ assert_eq "the disk it was found on: goes on with that partition, asks for no sc
 assert_contains "next to Windows on the same disk: dual-boot, or GRUB would not list it" "=> rc=0 dual-boot esp=/dev/dysk1 root=/dev/dysk5" \
     "$(OS_ON=/dev/dysk4 READ_ESP=/dev/dysk1 _screen /dev/dysk)"
 assert_contains "the half-installed system itself is not another one" "=> rc=0 auto esp=/dev/dysk1" "$(OS_ON=/dev/dysk5 READ_ESP=/dev/dysk1 _screen /dev/dysk)"
+assert_contains "a system on another disk says nothing about how this one was divided" "=> rc=0 auto esp=/dev/dysk1" "$(OS_ON=/dev/stary4 READ_ESP=/dev/dysk1 _screen /dev/dysk)"
+_read_swap() { SHOW_SWAP=1 READ_ESP=/dev/dysk1 _screen /dev/dysk; }
+assert_eq "swap known from fstab: a preset does not change it" "partition:/dev/dysk3" "$(READ_TYPE=partition READ_SWAP=/dev/dysk3 PRESET_TYPE=file _read_swap)"
+assert_eq "swap not known, a swap partition on a disk that was only ours: it was asked for" "partition:/dev/dysk3" "$(SWAPS=/dev/dysk3 _read_swap)"
+assert_eq "…next to an encrypted partition it can be of the system in there" "unknown:" "$(FOREIGN=crypto_LUKS SWAPS=/dev/dysk3 _read_swap)"
+assert_eq "…next to another system nobody knows whose it is" "unknown:" "$(SWAPS=/dev/dysk3 OS_ON=/dev/dysk4 _read_swap)"
+assert_eq "no swap partition: still not known, the screen asks" "unknown:" "$(_read_swap)"
 assert_eq "the only ESP of the disk is taken when nothing says which" \
     "menu:Select Target Disk|box:Resuming => rc=0 auto esp=/dev/dysk1 root=/dev/dysk5 swap= uuid=old" \
     "$(ESPS="/dev/dysk1 /dev/inny1" _screen /dev/dysk)"
