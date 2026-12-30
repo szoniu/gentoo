@@ -277,9 +277,11 @@ bash tests/test_openrc.sh        # TRIM co tydzień i notatka o czytniku linii p
 bash tests/test_zram_openrc.sh   # Co usługa zram-init robi z naszą konfiguracją (6 assertions)
 bash tests/test_timezone.sh      # Wybrana strefa czasowa na /etc/localtime ze stage3, systemd i OpenRC (12 assertions)
 bash tests/test_noctalia.sh      # Noctalia 5: pakiet, autostart i skróty w niri, Hyprland i Sway, rozpoznanie przez --resume (17 assertions)
+bash tests/test_overlays.sh      # Nakładki pod własną nazwą, pakiety, które są tylko w GURU, rozpoznanie przez --resume (6 assertions)
 bash tests/test_kernel_config.sh # _patch_kernel_config: promocja =m→=y, brak downgrade'u, WWAN/IOSM, xe/i915, pinctrl, Framework EC, idempotencja (41 assertions)
 bash tests/test_local_scope.sh  # Zmienne `local` referowane spoza deklarującej je funkcji — cała lib/ + tui/ (2 assertions)
 
+bash tests/e2e/atoms.sh          # Czy każdy pakiet z instalatora jeszcze istnieje i nie jest zamaskowany (sieć, parę sekund); puszczać przed wydaniem i przed instalacją na sprzęcie
 bash tests/e2e/accounts.sh       # Konto i hashe po odcięciu prądu, prawdziwe useradd i chpasswd (Docker)
 bash tests/e2e/look.sh           # TYLKO w maszynie testowej, jako root: sumy ext4, xfs, btrfs, f2fs i ntfs po zaglądaniu
 bash tests/e2e/os-prober.sh      # TYLKO w maszynie testowej: prawdziwy os-prober z łatkami Gentoo obok systemów na btrfs
