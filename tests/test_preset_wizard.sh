@@ -277,6 +277,11 @@ yes|every subvolume needs a mount point
 @:/:..:/srv|cannot be the name
 @:/:@tmp:/tmp|belongs to the system
 @:/:@home:/home:@*:/srv|
+@:/:@pl:/home/użytkownik:@cxx:/srv/c++:@home:/home/|/home has to come before
+@:/:@home:/home/:@pl:/home/użytkownik:@cxx:/srv/c++|
+@:/:@x:/my files|is not a mount point
+@:/:@x:/srv//a|is not a mount point
+@:/:@e:/etc/|belongs to the system
 @:/:@home:/home:@home:/srv|twice
 @:/:@home:/home:@h2:/home|twice
 @:/:@docs:/home/docs:@home:/home|/home has to come before

@@ -32,9 +32,11 @@ btrfs_layout_problem() {
     fi
     for (( idx = 0; idx < ${#parts[@]}; idx += 2 )); do
         name="${parts[idx]}" where="${parts[idx + 1]}"
+        # /home/ is /home. A blank would end the field in fstab.
+        if [[ "${where}" == /?*/ ]]; then where="${where%/}"; fi
         if [[ -z "${name}" || "${name}" == "." || "${name}" == ".." || "${name}" == *[,/\\[:cntrl:]]* ]]; then
             echo "'${name}' cannot be the name of a subvolume here"
-        elif [[ ! "${where}" =~ ^/([A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)?$ || "${where}/" =~ /\.\.?/ ]]; then
+        elif [[ "${where}" != /* || "${where}" == *[,\\[:space:][:cntrl:]]* || "${where}" == *//* || "${where}/" =~ /\.\.?/ ]]; then
             echo "'${where}' is not a mount point like /srv"
         elif [[ "${name}" == "@" && "${where}" != "/" ]] || [[ "${name}" != "@" && "${where}" == "/" ]]; then
             echo "the root has to be @:/, and only that"
