@@ -76,7 +76,8 @@ assert_eq "…on SATA" "$(_add /dev/sda 1)" "$(_shim /dev/sda1 "${NEW}")"
 OURS='Boot0004* Gentoo (Secure Boot)	HD(1,GPT,new-uuid,0x800,0x100000)/\EFI\gentoo\shimx64.efi'
 THEIRS='Boot0005* Gentoo (Secure Boot)	HD(1,GPT,other-uuid,0x800,0x100000)/\EFI\gentoo\shimx64.efi'
 assert_eq "run again: ours is made anew, to be the first one; that of another disk stays" \
-    "efibootmgr -q -b 0004 -B"$'\n'"$(_add /dev/sda 1)" "$(_shim /dev/sda1 "${OURS}"$'\n'"${THEIRS}")"
+    "$(_add /dev/sda 1 | head -1)"$'\n'"efibootmgr -q -b 0004 -B"$'\n'"$(_add /dev/sda 1 | tail -1)" "$(_shim /dev/sda1 "${OURS}"$'\n'"${THEIRS}")"
+assert_eq "…and stays when the firmware takes no new one" "INFO Gentoo (Secure Boot) EFI entry present" "$(BROKEN=1 _shim /dev/sda1 "${OURS}" | tail -1)"
 assert_eq "the number of the partition is not known: said aloud, and again at the end" "ERROR There is no UEFI boot entry for shim
 ERROR Leave Secure Boot off until you have added it
 in the last window" "$(NO_NUMBER=1 _shim /dev/mmcblk0p1 "${NEW}")"

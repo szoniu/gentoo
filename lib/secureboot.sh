@@ -290,20 +290,22 @@ _setup_shim() {
 # passed over without a word (gentoo#11).
 _ensure_shim_entry() {
     if [[ "${DRY_RUN:-0}" == "1" ]]; then return 0; fi
-    local loader='\EFI\gentoo\shimx64.efi' number disk entry
+    local loader='\EFI\gentoo\shimx64.efi' number disk old new entry
     number=$(_esp_partition_number)
     disk=$(whole_disk_of "${ESP_PARTITION:-}")
-    if [[ -n "${number}" ]]; then
-        # Made anew, because a new one is put first in the order. Only ours: other
-        # installations have entries with the same name.
-        while IFS= read -r entry; do
-            if [[ "${entry}" =~ ^Boot([0-9A-Fa-f]{4}) ]]; then
-                efibootmgr -q -b "${BASH_REMATCH[1]}" -B 2>/dev/null || true
-            fi
-        done < <(_efi_entries_here | grep -iF "${loader}" || true)
-        try "Creating Secure Boot EFI entry" \
-            efibootmgr -q -c -d "${disk}" -p "${number}" -L "Gentoo (Secure Boot)" -l "${loader}"
-    fi
+    [[ -n "${number}" ]] || return 0
+    # Made anew, because a new one is put first in the order. The old ones go only when it
+    # is there, and only ours: other installations have entries with the same name.
+    old=$(_efi_entries_here | grep -iF "${loader}") || old=""
+    try "Creating Secure Boot EFI entry" \
+        efibootmgr -q -c -d "${disk}" -p "${number}" -L "Gentoo (Secure Boot)" -l "${loader}"
+    new=$(_efi_entries_here | grep -iF "${loader}") || new=""
+    [[ "$(grep -c . <<< "${new}")" -gt "$(grep -c . <<< "${old}")" ]] || return 0
+    while IFS= read -r entry; do
+        if [[ "${entry}" =~ ^Boot([0-9A-Fa-f]{4}) ]]; then
+            efibootmgr -q -b "${BASH_REMATCH[1]}" -B 2>/dev/null || true
+        fi
+    done <<< "${old}"
 }
 
 # _verify_shim_entry — Last step of the phase, also when no shim was found at all
