@@ -144,6 +144,44 @@ assert_eq "--install without --config: the file with the usual name in /tmp" "1 
 assert_eq "--install --config" "1 quiet 1" "$(_install --install --config "${TMPFILE3}")"
 rm -f "${LOG_FILE}.install"
 
+echo ""
+echo "=== Test: whose file it is: the one of a fixed name in /tmp can be anybody's ==="
+T=$(mktemp -d); F="${T}/preset.conf"
+# ls that gives the file to another user, as only root could
+mkdir -p "${T}/owner"
+printf '#!/bin/sh\nPATH="${PATH#*:}" ls "$@" | awk -v o="${OWNER}" -v m="${MODE:-}" '\''{ if (o != "") $3 = o; if (m != "") $1 = m; print }'\''\n' > "${T}/owner/ls"; chmod +x "${T}/owner/ls"
+# _ours <owner> <who runs it> [who has asked for sudo] — yes or no
+_ours() {
+    ( export PATH="${T}/owner:${PATH}" OWNER="$1" MODE="${MODE:-}"; unset SUDO_UID DOAS_USER
+      if [[ -n "${3:-}" ]]; then SUDO_UID="$3"; fi
+      if [[ -n "${DOAS:-}" ]]; then DOAS_USER="${DOAS}"; fi
+      id() { echo 1234; }
+      eval "$(declare -f config_is_ours | sed "s/\${EUID}/$2/g")"
+      if config_is_ours "${F}"; then echo yes; else echo no; fi )
+}
+echo "HOSTNAME='box'" > "${F}"; chmod 600 "${F}"
+assert_eq "root's" "yes" "$(_ours 0 0)"
+assert_eq "of the one who has asked for sudo" "yes" "$(_ours 1000 0 1000)"
+assert_eq "…or for doas" "yes" "$(DOAS=jan _ours 1234 0)"
+assert_eq "of somebody else" "no no" "$(_ours 1001 0 1000) $(DOAS=jan _ours 1001 0)"
+assert_eq "root by su: nobody has said who asked" "no" "$(_ours 1000 0)"
+assert_eq "without root: one's own, and no word of sudo counts" "yes no" "$(_ours 1000 1000) $(_ours 1001 1000 1001)"
+assert_eq "others can write to it" "no no" "$(MODE=-rw-rw---- _ours 0 0) $(MODE=-rw-----w- _ours 0 0)"
+assert_eq "a link leads anywhere" "no" "$(ln -s "${F}" "${T}/link"; F="${T}/link"; _ours 0 0)"
+# _whose <owner> <options> — was it stopped for its owner, was the file read
+_whose() {
+    local out
+    out=$(PATH="${T}/owner:${PATH}" OWNER="$1" CONFIG_FILE="${T}/config.conf" LOG_FILE="${T}/log" timeout 60 \
+        bash "${SCRIPT_DIR}/install.sh" --install --dry-run --non-interactive "${@:2}" 2>&1 </dev/null) || true
+    echo "$(grep -c 'was not written by root or by you' <<< "${out}") $(grep -c 'Unknown variable at line 2: NOBODY' <<< "${out}")"
+}
+# The third line stops the run right after the file has been read
+printf '%s\n' "TARGET_DISK='/dev/zz-nonexistent-test'" "NOBODY='x'" "HOSTNAME=\$(false)" > "${T}/config.conf"; chmod 600 "${T}/config.conf"
+assert_eq "--install stops at somebody else's, before it is read" "1 0" "$(_whose 4321)"
+assert_eq "…reads one's own" "0 1" "$(_whose "")"
+assert_eq "…and one that is named, whoever wrote it" "0 1" "$(_whose 4321 --config "${T}/config.conf")"
+rm -rf "${T}"
+
 # Cleanup
 rm -f "${TMPFILE}" "${TMPFILE2}" "${TMPFILE3}" "${LOG_FILE}"
 
