@@ -272,9 +272,10 @@ THEMEEOF
 #
 # The os-prober of Gentoo carries a patch that mounts every btrfs for writing, to list its
 # subvolumes (btrfs-subvolume-detection.patch, 1.85). Under a hibernated system that destroys
-# the filesystem. Locked, os-prober still finds them, with the right subvolume. One that was
-# cut off or is hibernated it finds only because we have mounted it without its log: the
-# lock alone would hide it (tests/e2e/os-prober.sh, 30.12.2026).
+# the filesystem. Locked, os-prober still finds the same ones, with the right subvolume. One
+# that was cut off or is hibernated it finds only because we have mounted it without its
+# log: the lock alone would hide it. A system with its entries in /boot/loader/entries
+# (Fedora) gets none on btrfs either way (tests/e2e/os-prober.sh, 30.12.2026).
 #
 # After the mounts: those have locked their partition themselves, with an entry cleanup can
 # unmount. Without a lock os-prober does not run at all.
@@ -459,7 +460,8 @@ _verify_grub_config() {
 
     ewarn "GRUB may not have detected all operating systems:"
     ewarn "${missing_text}"
-    ewarn "To add one later: shut it down properly, without hibernation, then run in Gentoo: grub-mkconfig -o /boot/grub/grub.cfg"
+    ewarn "To look again later: shut down ALL other systems properly, without hibernation (os-prober writes to every btrfs), then run in Gentoo: grub-mkconfig -o /boot/grub/grub.cfg"
+    ewarn "Fedora and others that keep their entries in /boot/loader/entries are not found on btrfs. Start them from the boot menu of the firmware, or add an entry in /etc/grub.d/40_custom"
 
     # Nobody there to answer; it is in the log
     [[ "${NON_INTERACTIVE:-0}" != "1" && "${_NOBODY_ANSWERS:-0}" != "1" ]] || return 0

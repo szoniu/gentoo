@@ -7,7 +7,8 @@
 #                                          with data: it ERASES /dev/sda, which has to be empty
 #
 # Three partitions: a system that was shut down, one that was cut off (a hibernated one looks
-# the same), and data. Then os-prober without the lock of the installer, and with it.
+# the same), and data with a system that keeps its entries in /boot/loader/entries, as Fedora
+# does. Then os-prober without the lock of the installer, and with it.
 set -Eeuo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PASS=0 FAIL=0
@@ -38,7 +39,7 @@ build() {
     echo "tree with $(find tree -type f | wc -l) files, $(find . -maxdepth 1 -name '*.patch' | wc -l) patches"
 }
 
-# _system <directory> <name> — enough for os-prober and linux-boot-prober
+# _system <directory> <name> [bls] — enough for os-prober and linux-boot-prober
 _system() {
     local sub="${1##*/}"
     mkdir -p "$1"/{etc,lib64,boot/grub}; touch "$1/lib64/ld-linux-x86-64.so.2"
@@ -46,6 +47,10 @@ _system() {
     echo k > "$1/boot/vmlinuz-6.9"; echo i > "$1/boot/initrd.img-6.9"; echo "UUID=x / btrfs subvol=${sub} 0 0" > "$1/etc/fstab"
     printf "menuentry '%s' --class os {\n\tlinux\t/%s/boot/vmlinuz-6.9 root=UUID=x rootflags=subvol=%s\n\tinitrd\t/%s/boot/initrd.img-6.9\n}\n" \
         "$2" "${sub}" "${sub}" "${sub}" > "$1/boot/grub/grub.cfg"
+    if [[ "${3:-}" == bls ]]; then
+        mkdir -p "$1/boot/loader/entries"; printf 'insmod blscfg\nblscfg\n' > "$1/boot/grub/grub.cfg"
+        printf 'title %s\nlinux /boot/vmlinuz-6.9\ninitrd /boot/initrd.img-6.9\noptions root=UUID=x rootflags=subvol=%s\n' "$2" "${sub}" > "$1/boot/loader/entries/6.9.conf"
+    fi
 }
 
 _images() {
@@ -54,9 +59,9 @@ _images() {
     for i in 1 2 3; do
         truncate -s 512M "${T}/${i}"; mkfs.btrfs -qf "${T}/${i}"; mount -o loop "${T}/${i}" "${T}/m"
         case "${i}" in
-            1) btrfs -q subvolume create "${T}/m/root" >/dev/null; _system "${T}/m/root" Fedora ;;
+            1) btrfs -q subvolume create "${T}/m/root" >/dev/null; _system "${T}/m/root" Debian ;;
             2) btrfs -q subvolume create "${T}/m/@" >/dev/null; _system "${T}/m/@" openSUSE ;;
-            3) echo x > "${T}/m/photo" ;;
+            3) echo x > "${T}/m/photo"; btrfs -q subvolume create "${T}/m/fedora" >/dev/null; _system "${T}/m/fedora" Fedora bls ;;
         esac
         sync
         # Cut off: work that is only in the log
@@ -75,7 +80,7 @@ _sums() { local i; for i in 1 2 3; do blockdev --flushbufs "/dev/sda${i}"; cksum
 # same time the two scripts would use one directory for their mounts.
 _entries() {
     local line uuid sub found
-    found=$(os-prober 2>/dev/null)
+    found=$(os-prober 2>/dev/null); cut -d: -f3 <<< "${found}" | paste -sd' ' - > "${T}/named"
     while IFS= read -r line; do
         [[ -n "${line}" ]] || continue
         uuid=$(grep -o 'UUID=[^:]*' <<< "${line}"); sub=$(grep -o 'subvol=[^:]*' <<< "${line}")
@@ -84,11 +89,14 @@ _entries() {
 }
 
 run() {
-    [[ $(id -u) -eq 0 && -z "$(lsblk -nro FSTYPE,MOUNTPOINT /dev/sda | tr -d ' \n')" ]] || { echo "only as root in a test machine with an empty /dev/sda" >&2; exit 2; }
+    local disk
+    # Nothing but the disk itself: no partitions, no filesystem, not mounted
+    disk=$(lsblk -nro TYPE,FSTYPE,PTTYPE,MOUNTPOINT /dev/sda) || disk="there is none"
+    [[ $(id -u) -eq 0 && -b /dev/sda && "${disk//[[:space:]]/}" == "disk" ]] || { echo "only as root in a test machine with an empty /dev/sda" >&2; exit 2; }
     # In Gentoo sh is bash, and the scripts of os-prober 1.85 need that
     [[ "$(sh -c 'echo "${BASH_VERSION:-}"')" ]] || ln -sf bash "$(readlink -f "$(dirname "$(command -v sh)")")/sh"
     tar -C "$1/tree" -cf - . | tar -C / --no-same-owner --keep-directory-symlink -xf -
-    local both="Fedora:/root/boot/vmlinuz-6.9 subvol=root|openSUSE:/@/boot/vmlinuz-6.9 subvol=@" before m
+    local both="Debian:/root/boot/vmlinuz-6.9 subvol=root|openSUSE:/@/boot/vmlinuz-6.9 subvol=@" before m
     T=$(mktemp -d); trap 'rm -rf "${T}"' EXIT
     export _GENTOO_INSTALLER=1 SCRIPT_DIR="${HERE}" LIB_DIR="${HERE}/lib" TUI_DIR="${HERE}/tui" DATA_DIR="${HERE}/data"
     export LOG_FILE="${T}/log" SKIPPED_LOG="${T}/skipped" CONFIG_FILE="${T}/conf" CHECKPOINT_DIR="${T}/cp" MOUNTPOINT="${T}/target"
@@ -99,7 +107,8 @@ run() {
 
     echo "=== Without the lock: what the installer keeps it from ==="
     _fresh; before=$(_sums)
-    ok "both systems are found" "${both}" "$(_entries)"
+    ok "both systems with entries in grub.cfg are found" "${both}" "$(_entries)"
+    ok "Fedora is known, but gets no entry, with or without us" "Debian openSUSE Fedora" "$(cat "${T}/named")"
     ok "…and it does write, so this can tell" yes "$([[ "$(_sums)" != "${before}" ]] && echo yes || echo no)"
 
     echo "=== As the installer does it ==="
