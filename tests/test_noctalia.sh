@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# tests/test_noctalia.sh — the package and the commands of Noctalia 5
+#
+# Version 5 is a program, no longer a configuration for quickshell: with the old names
+# emerge found no package, and the compositor would have started nothing.
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "${T}"' EXIT
+export _GENTOO_INSTALLER=1 LIB_DIR="${SCRIPT_DIR}/lib" DATA_DIR="${SCRIPT_DIR}/data" LOG_FILE="${T}/log" DRY_RUN=0
+: > "${LOG_FILE}"
+for f in constants logging utils portage; do source "${LIB_DIR}/${f}.sh"; done
+
+PASS=0
+FAIL=0
+assert_eq() {
+    if [[ "$2" == "$3" ]]; then echo "  PASS: $1"; (( PASS++ )) || true
+    else echo "  FAIL: $1 — expected '$2', got '$3'"; (( FAIL++ )) || true; fi
+}
+
+# What the panel, volume and brightness keys call: docs/user/ipc of Noctalia 5.8
+KNOWN="brightness-down|brightness-up|panel-toggle control-center|panel-toggle launcher|settings-toggle|volume-down|volume-mute|volume-up"
+
+export SKEL_DIR="${T}/skel" KEYMAP=pl
+unset USERNAME
+for c in "hyprland:hypr/hyprland.conf:exec-once = noctalia" "niri:niri/config.kdl:spawn-at-startup \"noctalia\"" "sway:sway/config:exec noctalia"; do
+    IFS=: read -r name file start <<< "${c}"
+    echo "=== ${name} ==="
+    _configure_noctalia_autostart "${name}" >/dev/null 2>&1
+    conf="${SKEL_DIR}/.config/${file}"
+    assert_eq "starts it" "1" "$(grep -cxF "${start}" "${conf}" || true)"
+    assert_eq "nothing of version 4 is left" "" "$(grep -E '(^|[ "])qs([ "]|$)|noctalia-shell|noctalia-overview' "${conf}" || true)"
+    # The keys call it directly or through $ipc
+    # shellcheck disable=SC2016  # $ipc of the compositor, not ours
+    called=$(grep -v '^set ' "${conf}" | sed -n -E 's/.*(noctalia msg|\$ipc) ([a-z][a-z -]*[a-z]).*/\2/p' | sort -u | paste -sd'|' -)
+    assert_eq "its keys call commands that exist" "${KNOWN}" "${called}"
+    assert_eq "the keyboard of the installation" "yes" "$(grep -qE 'layout[ =]+"?pl|xkb_layout "?pl' "${conf}" && echo yes || echo no)"
+    _configure_noctalia_autostart "${name}" >/dev/null 2>&1
+    assert_eq "the phase runs again: still started once" "1" "$(grep -cxF "${start}" "${conf}" || true)"
+done
+
+echo "=== The package ==="
+( try() { shift; echo "$*" >> "${T}/calls"; }; mkdir() { :; }; _install_noctalia_compositor() { :; }; _configure_noctalia_autostart() { echo "configure $1" >> "${T}/calls"; }
+  eval "$(declare -f install_noctalia_shell | sed "s|/etc/portage|${T}|g")"
+  ENABLE_NOCTALIA=yes NOCTALIA_COMPOSITOR=niri; command mkdir -p "${T}/package.accept_keywords"; install_noctalia_shell ) >/dev/null 2>&1
+assert_eq "its name since version 5, and nothing it has built in" \
+    "emerge --quiet --autounmask-write --autounmask-continue gui-apps/noctalia|configure niri" "$(paste -sd'|' "${T}/calls")"
+
+echo ""
+echo "=== Results ==="
+echo "Passed: ${PASS}"
+echo "Failed: ${FAIL}"
+[[ ${FAIL} -eq 0 ]]
