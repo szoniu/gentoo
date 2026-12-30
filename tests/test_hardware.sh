@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export _GENTOO_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/gentoo-test-hardware.log"
+LOG_FILE="$(mktemp "${TMPDIR:-/tmp}/gentoo-test-hardware.XXXXXX")"; export LOG_FILE
 : > "${LOG_FILE}"
 
 source "${LIB_DIR}/constants.sh"
@@ -93,7 +93,11 @@ source "${LIB_DIR}/portage.sh"
 MT="$(mktemp -d)"
 cat > "${MT}/gcc" <<'GCC'
 #!/bin/bash
-for a in "$@"; do case "$a" in -march=*) m="${a#-march=}" ;; -dM) dm=1 ;; esac; done
+for a in "$@"; do case "$a" in
+    -march=*) m="${a#-march=}" ;;
+    -dM) dm=1 ;;
+    -) cat >/dev/null ;;      # the program comes on stdin; left unread, a slow echo breaks the pipe
+esac; done
 base="SSE SSE2"; v2="${base} SSE3 SSSE3 SSE4_1 SSE4_2 POPCNT"
 case "${m}" in
     unknown-cpu) exit 1 ;;
