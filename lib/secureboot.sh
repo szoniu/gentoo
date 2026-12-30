@@ -309,8 +309,12 @@ _ensure_shim_entry() {
 # _verify_shim_entry — Last step of the phase, also when no shim was found at all
 _verify_shim_entry() {
     if [[ "${DRY_RUN:-0}" == "1" ]]; then return 0; fi
-    local loader='\EFI\gentoo\shimx64.efi' number disk
-    if _efi_entries_here | grep -iF "${loader}" >/dev/null; then
+    local loader='\EFI\gentoo\shimx64.efi' number disk entries
+    if ! entries=$(_efi_entries_here); then
+        ewarn "Cannot check whether the firmware has an entry for shim. Before you switch Secure Boot on, look for 'Gentoo (Secure Boot)' in: efibootmgr"
+        return 0
+    fi
+    if grep -iF "${loader}" <<< "${entries}" >/dev/null; then
         einfo "Gentoo (Secure Boot) EFI entry present"
         return 0
     fi

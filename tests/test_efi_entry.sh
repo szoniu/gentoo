@@ -57,7 +57,7 @@ echo "=== The entry for shim (gentoo#11) ==="
 _shim() {
     ( local n="${1##*/}"; mkdir -p "${T}/sys/class/block/${n}"; if [[ -z "${NO_NUMBER:-}" ]]; then echo "${n##*[!0-9]}" > "${T}/sys/class/block/${n}/partition"; else rm -f "${T}/sys/class/block/${n}/partition"; fi
       export SYSFS="${T}/sys"; ESP_PARTITION="$1"; printf '%s\n' "$2" > "${T}/entries"; : > "${SKIPPED_LOG}"
-      readlink() { echo "$2"; }; lsblk() { return 1; }; blkid() { echo new-uuid; }
+      readlink() { echo "$2"; }; lsblk() { return 1; }; blkid() { [[ -n "${NO_UUID:-}" ]] || echo new-uuid; }; ewarn() { echo "WARN $*" >&3; }
       efibootmgr() {
           if [[ "$*" == "-v" ]]; then cat "${T}/entries"; return 0; fi
           echo "efibootmgr $*" >&3
@@ -81,10 +81,19 @@ assert_eq "the number of the partition is not known: said aloud, and again at th
 ERROR Leave Secure Boot off until you have added it
 in the last window" "$(NO_NUMBER=1 _shim /dev/mmcblk0p1 "${NEW}")"
 assert_eq "the firmware does not take it: the same" "in the last window" "$(BROKEN=1 _shim /dev/sda1 "${NEW}" | tail -1)"
+assert_eq "it cannot be checked: a warning, no alarm" "WARN Cannot check" "$(NO_UUID=1 _shim /dev/sda1 "${NEW}" | tail -1 | cut -c1-17)"
 assert_eq "no shim was found, so there is no entry: the same" "in the last window" "$(NO_SHIM=1 _shim /dev/sda1 "${NEW}" | tail -1)"
 # The bootloader phase comes first, so it always said that this entry was missing
 assert_eq "the check of the bootloader phase says nothing about it" "INFO Gentoo EFI boot entry present" \
     "$(export ENABLE_SECUREBOOT=yes; _run _verify_efi_entries "${NEW}")"
+
+echo "=== A command to copy arrives as it is ==="
+# On a terminal only: the log file never had this
+_on_terminal() { script -qec "bash -c 'export _GENTOO_INSTALLER=1 LIB_DIR=\"${LIB_DIR}\" LOG_FILE=\"${T}/log\"; source \"${LIB_DIR}/logging.sh\"; eerror \"\$1\"' _ '$1'" /dev/null 2>/dev/null | tr -d '\r' | sed 's/\x1b\[[0-9;]*m//g'; }
+if command -v script >/dev/null 2>&1 && script --version 2>&1 | grep util-linux >/dev/null; then
+    assert_eq "the path of a loader" '[ERROR] -l \EFI\gentoo\shimx64.efi' "$(_on_terminal '-l \EFI\gentoo\shimx64.efi')"
+    assert_eq "…and a line break is still one" $'[ERROR] one\ntwo' "$(_on_terminal 'one\ntwo')"
+fi
 
 echo ""
 echo "=== Results ==="
