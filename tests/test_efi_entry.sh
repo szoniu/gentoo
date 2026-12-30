@@ -88,6 +88,29 @@ assert_eq "no shim was found, so there is no entry: the same" "in the last windo
 assert_eq "the check of the bootloader phase says nothing about it" "INFO Gentoo EFI boot entry present" \
     "$(export ENABLE_SECUREBOOT=yes; _run _verify_efi_entries "${NEW}")"
 
+echo "=== shim and GRUB as the packages of Gentoo have them ==="
+# _shim_at <files under the root> — which of them is taken for shim
+_shim_at() {
+    ( export SYS_ROOT="${T}/pkg"; rm -rf "${SYS_ROOT}"; local f
+      for f in "$@"; do mkdir -p "${SYS_ROOT}${f%/*}"; echo x > "${SYS_ROOT}${f}"; done
+      f=$(_find_shim); echo "${f#"${SYS_ROOT}"}" )
+}
+assert_eq "sys-boot/shim 15.8 and 16.1" "/usr/share/shim/BOOTX64.EFI" \
+    "$(_shim_at /usr/share/shim/BOOTIA32.EFI /usr/share/shim/mmia32.efi /usr/share/shim/BOOTX64.EFI /usr/share/shim/mmx64.efi)"
+assert_eq "a package that keeps its own name" "/usr/lib/shim/15.8/shimx64.efi" "$(_shim_at /usr/lib/shim/15.8/shimx64.efi)"
+assert_eq "for 32 bits only: that is not it" "" "$(_shim_at /usr/share/shim/BOOTIA32.EFI)"
+assert_eq "no package" "" "$(_shim_at)"
+# _sbat <the file that came with GRUB> — what the GRUB made for shim says about itself
+_sbat() {
+    ( export SYS_ROOT="${T}/pkg"; rm -rf "${SYS_ROOT}"; mkdir -p "${SYS_ROOT}/usr/lib/grub/x86_64-efi"
+      if [[ -n "$1" ]]; then echo "$1" > "${SYS_ROOT}/usr/lib/grub/x86_64-efi/sbat.csv"; fi
+      get_uuid() { echo uuid; }; btrfs_root_on_subvolume() { return 1; }; mkdir() { :; }; cp() { :; }; ROOT_PARTITION=/dev/vdz2
+      try() { local a; for a in "$@"; do if [[ "${a}" == --sbat=* ]]; then grep '^grub,' "${a#--sbat=}" >&3; fi; done; }
+      _rebuild_grub_with_sbat /keys ) 3>&1 >/dev/null 2>&1 | cut -d, -f1-2
+}
+assert_eq "the level is that of the installed GRUB" "grub,6" "$(_sbat "grub,6,Free Software Foundation,grub,2.16,x")"
+assert_eq "…or the old one, when it does not say" "grub,4" "$(_sbat "")"
+
 echo "=== A command to copy arrives as it is ==="
 # On a terminal only: the log file never had this
 _on_terminal() { script -qec "bash -c 'export _GENTOO_INSTALLER=1 LIB_DIR=\"${LIB_DIR}\" LOG_FILE=\"${T}/log\"; source \"${LIB_DIR}/logging.sh\"; eerror \"\$1\"' _ '$1'" /dev/null 2>/dev/null | tr -d '\r' | sed 's/\x1b\[[0-9;]*m//g'; }

@@ -125,11 +125,12 @@ _rebuild_grub_with_sbat() {
     local priv="${key_dir}/MOK.priv"
     local cert="${key_dir}/MOK.pem"
     local efi_dir="/efi/EFI/gentoo"
-    local sbat_csv="/usr/share/grub/sbat.csv"
-
-    # Create SBAT metadata if missing
-    if [[ ! -f "${sbat_csv}" ]]; then
-        mkdir -p /usr/share/grub
+    # The one that came with this GRUB. Its number says which holes are closed, and shim
+    # refuses a GRUB below the level it knows: 4, written here for good, is refused where
+    # the firmware has already been told 5 (shim 16.1 brings that with it).
+    local sbat_csv="${SYS_ROOT:-}/usr/lib/grub/x86_64-efi/sbat.csv"
+    if [[ ! -s "${sbat_csv}" ]]; then
+        sbat_csv="/tmp/grub-sbat.csv"
         cat > "${sbat_csv}" << 'SBATEOF'
 sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md
 grub,4,Free Software Foundation,grub,2.12,https://www.gnu.org/software/grub/
@@ -175,7 +176,7 @@ STUBEOF
     # Replace on ESP
     mkdir -p "${efi_dir}"
     cp "${grub_tmp}" "${efi_dir}/grubx64.efi"
-    rm -f "${grub_tmp}" "${stub}"
+    rm -f "${grub_tmp}" "${stub}" /tmp/grub-sbat.csv
 
     einfo "GRUB rebuilt with SBAT and signed"
 }
@@ -203,6 +204,20 @@ _sign_kernels() {
     done
 }
 
+# _find_shim — Where the package has put it
+#
+# sys-boot/shim in Gentoo (15.8 and 16.1) installs /usr/share/shim/BOOTX64.EFI. Only
+# shimx64.efi was looked for, so it was never found, and with Secure Boot on the finished
+# system did not start. In other packages it is shimx64.efi.
+_find_shim() {
+    local dir found
+    for dir in /usr/share/shim /usr/lib/shim /usr/lib64/shim /usr/share/shim-signed /usr/lib/shim-signed; do
+        [[ -d "${SYS_ROOT:-}${dir}" ]] || continue
+        found=$(find "${SYS_ROOT:-}${dir}" -type f \( -iname 'shimx64.efi' -o -iname 'bootx64.efi' \) 2>/dev/null | LC_ALL=C sort) || true
+        if [[ -n "${found}" ]]; then echo "${found%%$'\n'*}"; return 0; fi
+    done
+}
+
 # _setup_shim — Install shim and signed GRUB on ESP
 _setup_shim() {
     local key_dir="$1"
@@ -212,44 +227,12 @@ _setup_shim() {
 
     mkdir -p "${efi_dir}"
 
-    # Find shim binaries. Gentoo's sys-boot/shim installs under /usr/share/shim/
-    # with a versioned subdir (e.g. /usr/share/shim/15.8/shimx64.efi), but a few
-    # other paths exist depending on USE flags and overlays. Search broadly.
-    local shim_src=""
-    local mm_src=""
-    local search_root
-    for search_root in /usr/share/shim /usr/lib/shim /usr/lib64/shim \
-                       /usr/share/shim-signed /usr/lib/shim-signed \
-                       /usr/share/secureboot/shim; do
-        [[ -d "${search_root}" ]] || continue
-        shim_src=$(find "${search_root}" -name 'shimx64.efi' 2>/dev/null | head -1) || true
-        [[ -n "${shim_src}" ]] && break
-    done
-
-    # If not found anywhere — verify the package is installed at all
-    if [[ -z "${shim_src}" ]]; then
-        if ! ls /var/db/pkg/sys-boot/shim-* &>/dev/null; then
-            ewarn "sys-boot/shim package not installed — retrying emerge"
-            try "Re-installing shim" emerge --quiet --usepkg=n sys-boot/shim || true
-            # Search again post-emerge
-            for search_root in /usr/share/shim /usr/lib/shim /usr/lib64/shim; do
-                [[ -d "${search_root}" ]] || continue
-                shim_src=$(find "${search_root}" -name 'shimx64.efi' 2>/dev/null | head -1) || true
-                [[ -n "${shim_src}" ]] && break
-            done
-        fi
-    fi
-
-    # Last resort: dump where shim package thinks its files are
-    if [[ -z "${shim_src}" ]] && command -v qfile &>/dev/null; then
-        shim_src=$(qfile -Cf sys-boot/shim 2>/dev/null | grep -E 'shimx64\.efi$' | head -1) || true
-    fi
-    if [[ -z "${shim_src}" ]]; then
-        local contents
-        contents=$(ls /var/db/pkg/sys-boot/shim-*/CONTENTS 2>/dev/null | head -1) || true
-        if [[ -n "${contents}" ]]; then
-            shim_src=$(awk '/shimx64\.efi/ {print $2; exit}' "${contents}") || true
-        fi
+    local shim_src mm_src=""
+    shim_src=$(_find_shim)
+    if [[ -z "${shim_src}" ]] && ! compgen -G "${SYS_ROOT:-}/var/db/pkg/sys-boot/shim-*" >/dev/null; then
+        ewarn "sys-boot/shim package not installed — retrying emerge"
+        try "Re-installing shim" emerge --quiet --usepkg=n sys-boot/shim || true
+        shim_src=$(_find_shim)
     fi
 
     if [[ -n "${shim_src}" ]]; then
@@ -261,8 +244,8 @@ _setup_shim() {
 
     if [[ -z "${shim_src}" ]]; then
         ewarn "shim EFI binary not found — Secure Boot chainloading may not work"
-        ewarn "Manual fix post-install: emerge sys-boot/shim, find shimx64.efi,"
-        ewarn "  cp to ${efi_dir}/shimx64.efi, efibootmgr --create with shim loader"
+        ewarn "Manual fix post-install: emerge sys-boot/shim, cp /usr/share/shim/BOOTX64.EFI"
+        ewarn "  to ${efi_dir}/shimx64.efi, efibootmgr --create with shim loader"
         return 0
     fi
 
