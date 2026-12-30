@@ -46,7 +46,7 @@ echo "=== The package ==="
   eval "$(declare -f install_noctalia_shell | sed "s|/etc/portage|${T}|g")"
   ENABLE_NOCTALIA=yes NOCTALIA_COMPOSITOR=niri; command mkdir -p "${T}/package.accept_keywords"; install_noctalia_shell ) >/dev/null 2>&1
 assert_eq "its name since version 5, and nothing it has built in" \
-    "emerge --quiet --autounmask-write --autounmask-continue gui-apps/noctalia|configure niri" "$(paste -sd'|' "${T}/calls")"
+    "emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n gui-apps/noctalia|configure niri" "$(paste -sd'|' "${T}/calls")"
 
 echo ""
 echo "=== Results ==="

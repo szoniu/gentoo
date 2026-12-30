@@ -521,8 +521,9 @@ install_noctalia_shell() {
 
     # Version 5 is a program of its own, no longer a configuration for quickshell, and the
     # package lost "-shell" in its name. Clipboard history and night light are built in.
-    # --autounmask-write --autounmask-continue: its dependencies may need extra ~amd64
-    try "Installing Noctalia" emerge --quiet --autounmask-write --autounmask-continue gui-apps/noctalia
+    # keep-keywords=n: its dependencies in ::gentoo need ~amd64 as well (dev-cpp/sdbus-c++
+    # for 5.8), and without that option emerge only says so and stops.
+    try "Installing Noctalia" emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n gui-apps/noctalia
 
     # Configure compositor to launch Noctalia Shell
     _configure_noctalia_autostart "${compositor}"
@@ -547,12 +548,12 @@ _install_noctalia_compositor() {
             mkdir -p /etc/portage/package.unmask
             grep -qxF "gui-wm/hyprland" /etc/portage/package.unmask/hyprland 2>/dev/null || \
                 echo "gui-wm/hyprland" >> /etc/portage/package.unmask/hyprland
-            try "Installing Hyprland" emerge --quiet --autounmask-write --autounmask-continue gui-wm/hyprland
+            try "Installing Hyprland" emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n gui-wm/hyprland
             ;;
         niri)
             mkdir -p /etc/portage/package.accept_keywords
             echo "gui-wm/niri ~amd64" > /etc/portage/package.accept_keywords/niri
-            try "Installing Niri" emerge --quiet --autounmask-write --autounmask-continue gui-wm/niri
+            try "Installing Niri" emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n gui-wm/niri
             ;;
         sway)
             try "Installing Sway" emerge --quiet gui-wm/sway
