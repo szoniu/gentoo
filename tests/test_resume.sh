@@ -258,6 +258,11 @@ done
 _reset; _disk sda sda2:ext4:R1; _install sda2 "" 1; echo "LOCALE=\$(touch ${T}/ran)" >> "${DEV}/sda2${CONFIG_ON_TARGET}"
 assert_eq "a config with a command in it is no config" "1 /dev/sda2 no" "$(_resume) $([[ -e "${T}/ran" ]] && echo ran || echo no)"
 
+# Plain text, but config_load refuses it now: saved by an earlier version. Stopping there
+# would leave an installation that --resume can never finish.
+_reset; _disk sda sda2:ext4:R1; _install sda2 "" 1; echo "SWAP_SIZE_MIB='08'" >> "${DEV}/sda2${CONFIG_ON_TARGET}"
+assert_eq "a config that cannot be loaded: worked out from the disk instead" "1 /dev/sda2 no" "$(_resume) $([[ -e "${CONFIG_FILE}" ]] && echo yes || echo no)"
+
 echo "=== Two interrupted installations ==="
 # Choosing another disk in the wizard of --resume leaves the first one on purpose
 _two_found() { _reset; _disk sda sda2:ext4:R1; _install sda2 "" 1; _disk sdb sdb2:ext4:R2; _install sdb2 "" 1; }

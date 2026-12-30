@@ -742,6 +742,9 @@ main() {
                     # Only checkpoints, no config — try inference from partition
                     local infer_rc=0
                     infer_config_from_partition "${RESUME_FOUND_PARTITION}" "${RESUME_FOUND_FSTYPE}" || infer_rc=$?
+                    # Edited by hand on the disk, a value can be more than text. The chroot
+                    # would refuse it every time, so the wizard asks for it.
+                    if [[ ${infer_rc} -eq 0 ]] && ! config_can_be_loaded; then infer_rc=1; fi
 
                     if [[ ${infer_rc} -eq 0 ]]; then
                         # Sufficient config inferred — save and proceed

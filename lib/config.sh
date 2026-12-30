@@ -108,6 +108,16 @@ _config_values_fit() {
     )
 }
 
+# config_can_be_loaded — Would config_load take the present values? Says which it would not
+config_can_be_loaded() {
+    local plain rc=0
+    plain=$(mktemp "${TMPDIR:-/tmp}/gentoo-config-check.XXXXXX") || return 0
+    config_dump > "${plain}"
+    _config_values_fit "${plain}" || rc=1
+    rm -f "${plain}"
+    return "${rc}"
+}
+
 # config_load — Load configuration from file
 config_load() {
     local file="${1:-${CONFIG_FILE}}"
@@ -260,13 +270,8 @@ validate_config() {
 
     # What config_load refuses. The process in the chroot loads the values typed into the
     # wizard with it, and by then the disk has been partitioned.
-    local plain line
-    plain=$(mktemp "${TMPDIR:-/tmp}/gentoo-config-check.XXXXXX") || plain=""
-    if [[ -n "${plain}" ]]; then
-        config_dump > "${plain}"
-        while IFS= read -r line; do errors+=("${line#*] }"); done < <(_config_values_fit "${plain}" 2>&1 || true)
-        rm -f "${plain}"
-    fi
+    local line
+    while IFS= read -r line; do errors+=("${line#*] }"); done < <(config_can_be_loaded 2>&1 || true)
 
     # --- Block device checks (skip in DRY_RUN) ---
     if [[ "${DRY_RUN:-0}" != "1" ]]; then
@@ -303,7 +308,7 @@ validate_config() {
     # --- Cross-field logic ---
     # A partition that exists has its size
     if [[ ( "${SWAP_TYPE:-}" == "partition" && -z "${SWAP_PARTITION:-}" ) || "${SWAP_TYPE:-}" == "file" ]] && \
-       [[ -z "${SWAP_SIZE_MIB:-}" || "${SWAP_SIZE_MIB:-0}" -le 0 ]]; then
+       [[ ! "${SWAP_SIZE_MIB:-}" =~ ^[1-9][0-9]*$ ]]; then    # not -le: that would work out a[$(…)]
         errors+=("SWAP_TYPE=${SWAP_TYPE} requires SWAP_SIZE_MIB > 0")
     fi
 
@@ -317,7 +322,7 @@ validate_config() {
            [[ "${SHRINK_PARTITION_FSTYPE}" != "ntfs" && "${SHRINK_PARTITION_FSTYPE}" != "ext4" && "${SHRINK_PARTITION_FSTYPE}" != "btrfs" ]]; then
             errors+=("SHRINK_PARTITION_FSTYPE='${SHRINK_PARTITION_FSTYPE}' — must be ntfs, ext4, or btrfs")
         fi
-        if [[ -z "${SHRINK_NEW_SIZE_MIB:-}" || "${SHRINK_NEW_SIZE_MIB:-0}" -le 0 ]]; then
+        if [[ ! "${SHRINK_NEW_SIZE_MIB:-}" =~ ^[1-9][0-9]*$ ]]; then
             errors+=("SHRINK_PARTITION set requires SHRINK_NEW_SIZE_MIB > 0")
         fi
     fi
