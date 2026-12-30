@@ -123,7 +123,7 @@ _install() {
         screen_progress() { echo "TO THE DISK gpu=${GPU_VENDOR}"; }; run_post_install() { :; }; main' --install --dry-run --config "${T}/file.conf" || echo "CODE $?"
 }
 assert_contains "a good file goes on" "TO THE DISK gpu=none" "$(_install)"
-assert_eq "the name of the live medium is not the name of the new computer" "name=" "$(_installer 'echo "name=${HOSTNAME:-}"' | tail -1)"
+assert_eq "the name of the live medium is not the name of the new computer" "name=[]" "$(_installer 'echo "name=[${HOSTNAME:-}]"' | grep -o '^name=.*')"
 for bad in "HOSTNAME=" "FILESYSTEM=ext5" "USER_PASSWORD_HASH=" "INIT_SYSTEM=runit" "HOSTNAME=-pc" "PARTITION_SCHEME=dual-boot"; do
     out=$(_install "${bad}")
     assert_contains "${bad}: refused, by name" "- ${bad%%=*}" "${out}"
