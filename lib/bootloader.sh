@@ -272,8 +272,9 @@ THEMEEOF
 #
 # The os-prober of Gentoo carries a patch that mounts every btrfs for writing, to list its
 # subvolumes (btrfs-subvolume-detection.patch, 1.85). Under a hibernated system that destroys
-# the filesystem. Locked, such a system can be missing from the menu; _verify_grub_config
-# says so, and grub-mkconfig in the finished system finds it.
+# the filesystem. Locked, os-prober still finds them, with the right subvolume. One that was
+# cut off or is hibernated it finds only because we have mounted it without its log: the
+# lock alone would hide it (tests/e2e/os-prober.sh, 30.12.2026).
 #
 # After the mounts: those have locked their partition themselves, with an entry cleanup can
 # unmount. Without a lock os-prober does not run at all.
@@ -458,7 +459,7 @@ _verify_grub_config() {
 
     ewarn "GRUB may not have detected all operating systems:"
     ewarn "${missing_text}"
-    ewarn "A system on btrfs is left out on purpose, it could be hibernated. Shut it down properly, then run in Gentoo: grub-mkconfig -o /boot/grub/grub.cfg"
+    ewarn "To add one later: shut it down properly, without hibernation, then run in Gentoo: grub-mkconfig -o /boot/grub/grub.cfg"
 
     # Nobody there to answer; it is in the log
     [[ "${NON_INTERACTIVE:-0}" != "1" && "${_NOBODY_ANSWERS:-0}" != "1" ]] || return 0
