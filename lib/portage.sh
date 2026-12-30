@@ -90,7 +90,7 @@ WWANRCEOF
     # cost (longer build for these specific packages) is small compared to OOM
     # killing cc1plus and failing the install.
     local ram_mb
-    ram_mb=$(awk '/^MemTotal:/{printf "%d", $2/1024}' /proc/meminfo 2>/dev/null) || ram_mb=4096
+    ram_mb=$(awk '/^MemTotal:/{printf "%d", $2/1024}' "${PROC_MEMINFO:-/proc/meminfo}" 2>/dev/null) || ram_mb=4096
 
     local portage_env="${MOUNTPOINT}/etc/portage/env"
     local portage_pkg_env="${MOUNTPOINT}/etc/portage/package.env"
@@ -98,7 +98,9 @@ WWANRCEOF
 
     # Tier sizing: small=very memory-hungry (qtwebengine, rust, webkit), large=just heavy (Qt6/KDE).
     # Scale by RAM but cap conservatively for the heavy tier so 16 GB systems don't OOM.
-    local small_jobs=1 heavy_jobs=4
+    # The first line is for 4 GB and less: more jobs than with 6 GB would be the wrong way
+    # round, and one cc1plus takes up to 2 GB (gentoo#13).
+    local small_jobs=1 heavy_jobs=1
     if (( ram_mb > 16384 )); then
         small_jobs=2
         heavy_jobs=6
