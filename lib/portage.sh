@@ -128,12 +128,10 @@ dev-lang/rust low-memory.conf
 dev-lang/spidermonkey low-memory.conf
 # LLVM/clang: heaviest build in the tree, pulled in by media-libs/mesa for the
 # AMD radeonsi/RADV shader compiler (e.g. Radeon 780M). Category moved
-# sys-devel/ -> llvm-core/ in 2024; both atoms listed so the throttle applies
-# whichever the synced tree uses.
+# sys-devel/ -> llvm-core/ in 2024. Only the new atoms: Portage rewrites the old ones
+# and leaves the file to be merged by hand.
 llvm-core/llvm low-memory.conf
 llvm-core/clang low-memory.conf
-sys-devel/llvm low-memory.conf
-sys-devel/clang low-memory.conf
 # gnome-base/mutter: GNOME compositor, heavy parallel C compile that OOM-killed
 # cc1plus on the 12 GB GPD Pocket 4 (no Qt-style throttle covered it before).
 gnome-base/mutter low-memory.conf
@@ -422,19 +420,24 @@ portage_install_cpuflags() {
 
     try "Installing cpuid2cpuflags" emerge --quiet app-portage/cpuid2cpuflags
 
-    CPU_FLAGS=$(cpuid2cpuflags 2>/dev/null | sed 's/CPU_FLAGS_X86: //') || CPU_FLAGS=""
+    CPU_FLAGS=$(read_cpu_flags)
 
-    if [[ -n "${CPU_FLAGS}" ]]; then
-        einfo "Detected CPU_FLAGS_X86: ${CPU_FLAGS}"
-        # Update make.conf
-        if [[ -f /etc/portage/make.conf ]]; then
-            if grep -q "CPU_FLAGS_X86" /etc/portage/make.conf; then
-                sed -i "s/CPU_FLAGS_X86=.*/CPU_FLAGS_X86=\"${CPU_FLAGS}\"/" /etc/portage/make.conf
-            else
-                echo "CPU_FLAGS_X86=\"${CPU_FLAGS}\"" >> /etc/portage/make.conf
-            fi
-        fi
+    if [[ -z "${CPU_FLAGS}" ]]; then
+        ewarn "cpuid2cpuflags gave no flags, packages are built without CPU_FLAGS_X86"
+        return 0
     fi
+    einfo "Detected CPU_FLAGS_X86: ${CPU_FLAGS}"
+    _write_cpu_flags "${MAKE_CONF:-/etc/portage/make.conf}"
+}
+
+# _write_cpu_flags — Put CPU_FLAGS into make.conf $1
+#
+# The generated make.conf has a commented placeholder. Replacing the value there left
+# it commented, and the whole system was built without the flags (gentoo#13).
+_write_cpu_flags() {
+    [[ -f "$1" ]] || return 0
+    sed -i '/^[[:space:]]*#*[[:space:]]*CPU_FLAGS_X86/d' "$1"
+    echo "CPU_FLAGS_X86=\"${CPU_FLAGS}\"" >> "$1"
 }
 
 # setup_guru_repository — Enable the GURU community overlay

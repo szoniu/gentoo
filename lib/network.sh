@@ -19,6 +19,12 @@ check_network() {
 install_network_manager() {
     einfo "Installing NetworkManager..."
 
+    # It needs wpa_supplicant with D-Bus, and USE=dbus is global only with a desktop
+    local use_dir="${PORTAGE_CONFIGROOT:-}/etc/portage/package.use"
+    mkdir -p "${use_dir}"
+    grep -qxF "net-wireless/wpa_supplicant dbus" "${use_dir}/networkmanager" 2>/dev/null || \
+        echo "net-wireless/wpa_supplicant dbus" >> "${use_dir}/networkmanager"
+
     try "Installing NetworkManager" emerge --quiet net-misc/networkmanager
 
     if [[ "${INIT_SYSTEM:-systemd}" == "systemd" ]]; then

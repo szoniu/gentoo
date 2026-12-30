@@ -287,6 +287,13 @@ assert_eq "…is mounted once, untouched" "protected -o ro,noload /dev/x1" "$(_m
 _fresh; _cp "${T}/plain" disks; _cp "${T}/journal" disks rootfs
 assert_eq "an interrupted one: with what only the journal knows" "disks rootfs" "$(with_installed_root /dev/x1 ext4 _seen)"
 assert_eq "…after an untouched look" "protected -o ro,noload /dev/x1|replayed -o ro /dev/x1" "$(_mounts)"
+# --install asks for ERASE over a finished system. With the power cut at the very end, only the
+# journal knows that it is one.
+_found() { ( source "${SCRIPT_DIR}/tui/progress.sh"; PARTITION_SCHEME=auto TARGET_DISK=/dev/x; lsblk() { echo "/dev/x1 ext4"; }; _finished_systems ); }
+_fresh; _cp "${T}/plain" disks; _cp "${T}/journal" disks finalize
+assert_eq "finished according to the journal only: --install sees it" "/dev/x1: a finished system" "$(_found)"
+_fresh; _cp "${T}/plain" disks finalize
+assert_eq "…a finished one it sees without touching it" "/dev/x1: a finished system protected -o ro,noload /dev/x1" "$(_found) $(_mounts)"
 _fresh; _cp "${T}/plain" disks; with_installed_root /dev/x1 btrfs _seen >/dev/null
 assert_eq "…on btrfs both times in @" "protected -o ro,rescue=nologreplay,subvol=@ /dev/x1|replayed -o ro,subvol=@ /dev/x1" "$(_mounts)"
 for _done in finalize chroot; do

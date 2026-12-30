@@ -111,6 +111,36 @@ assert_eq "Idempotent migrate succeeds" "true" "$(checkpoint_reached "disks" && 
 rm -rf "${TEST_TMPDIR}"
 rm -f "${LOG_FILE}"
 
+echo "=== The stage3 tarball is gone after the extraction ==="
+# --resume took that for a missing download: fetched 0.9 GB again and left the file in
+# the root directory of the finished system.
+_stage3() {
+    ( CHECKPOINT_DIR="${TEST_TMPDIR}/st3"; MOUNTPOINT="${TEST_TMPDIR}/st3root"; rm -rf "${CHECKPOINT_DIR}" "${MOUNTPOINT}"; mkdir -p "${CHECKPOINT_DIR}" "${MOUNTPOINT}/etc"
+      for f in $1; do touch "${MOUNTPOINT}/${f}"; done; for c in $2; do touch "${CHECKPOINT_DIR}/${c}"; done
+      checkpoint_validate stage3_download && echo valid || echo again )
+}
+assert_eq "extracted: not downloaded again" "valid" "$(_stage3 etc/gentoo-release "stage3_download stage3_extract")"
+assert_eq "extraction cut off, the tarball is there: not downloaded again" "valid" "$(_stage3 "etc/gentoo-release stage3-amd64-x.tar.xz" stage3_download)"
+assert_eq "extraction cut off, no tarball: downloaded" "again" "$(_stage3 etc/gentoo-release stage3_download)"
+assert_eq "extracted by the checkpoint, but the system is not there: downloaded" "again" "$(_stage3 "" "stage3_download stage3_extract")"
+
+echo "=== The kernel is on the target, whatever it is called ==="
+# Gentoo installs it as kernel-*. Only vmlinuz-* was looked for: every --resume built the
+# kernel again, and Secure Boot had nothing to sign.
+_kernel() {
+    ( CHECKPOINT_DIR="${TEST_TMPDIR}/kcp"; MOUNTPOINT="${TEST_TMPDIR}/kroot"; rm -rf "${CHECKPOINT_DIR}" "${MOUNTPOINT}"; mkdir -p "${CHECKPOINT_DIR}" "${MOUNTPOINT}/boot/grub"
+      for f in $1; do touch "${MOUNTPOINT}/boot/${f}"; done; echo "$2" > "${CHECKPOINT_DIR}/kernel"; KERNEL_TYPE=dist-kernel
+      checkpoint_validate kernel && echo valid || echo again )
+}
+assert_eq "kernel-*" "valid" "$(_kernel "kernel-6.18.71-p1-gentoo-dist-bin" dist-kernel)"
+assert_eq "vmlinuz-*" "valid" "$(_kernel "vmlinuz-6.18.71-gentoo" dist-kernel)"
+assert_eq "only an initramfs: built again, whatever the live system has in /boot" "again" "$(_kernel "initramfs-6.18.71.img intel-uc.img" dist-kernel)"
+assert_eq "another type is wanted now: built again" "again" "$(_kernel "kernel-6.18.71-gentoo" genkernel)"
+mkdir -p "${TEST_TMPDIR}/sign/boot/kernel-dir"; touch "${TEST_TMPDIR}/sign/boot/"{kernel-1-gentoo-dist-bin,vmlinuz-2,initramfs-1.img,config-1}
+assert_eq "what Secure Boot signs: both names, nothing else" "kernel-1-gentoo-dist-bin vmlinuz-2" \
+    "$(kernel_images "${TEST_TMPDIR}/sign" | sed 's|.*/||' | sort | paste -sd' ' -)"
+assert_eq "…and it asks for that list" "1" "$(sed -n '/^_sign_kernels()/,/^}/p' "${LIB_DIR}/secureboot.sh" | grep -c 'kernel_images' || true)"
+
 echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"

@@ -162,6 +162,7 @@ Dla btrfs dodaje `rootflags=subvol=@` (lub innego subvol jeśli `BTRFS_SUBVOLUME
 ### Wznowienie (`lib/resume.sh`)
 
 - **`--resume` nigdy nie partycjonuje ani nie formatuje** (`_KEEP_DISK` w `tui/progress.sh`): montuje albo kończy komunikatem. Brak punktu `disks`, nieudane montowanie i „nic nie znaleziono” to powody do zatrzymania, nie do nowej instalacji.
+- **Gotowego systemu nie wolno nadpisać po cichu.** `--install` zagląda na to, co ma skasować (`_finished_systems`, także gdy nic nie jest zamontowane: na końcu instalacji dysk jest odmontowany przed ostatnim oknem), i wymaga wpisania ERASE; z `--non-interactive` się zatrzymuje. Zamknięta partycja szyfrowana, nieaktywny LVM, root nie do zamontowania i dysk, którego nie da się obejrzeć, liczą się jako „nie da się wykluczyć”. Dual-boot w wolne miejsce pyta tylko o ukończony system. Kreator pyta o ERASE sam. Schemat ręczny niczego nie formatuje, więc nie rusza roota, na którym jest jakikolwiek plik (`_refuse_used_root`, drugi raz po zamontowaniu). Znakiem ukończonego systemu jest punkt kontrolny w /tmp: system używany od dawna mógł go już stracić. `system_finalize` nie kasuje punktów ani konfiguracji: przerwanie w tym miejscu zostawiałoby gotowy system bez śladu. Konfiguracja (hashe) znika dopiero po punkcie `finalize`.
 - **Nazwy partycji z zapisanej konfiguracji są nieaktualne po restarcie.** `rebase_on_found_partition` przelicza je od partycji, na której leżą dane. Na tym samym dysku tożsamością jest numer partycji; ESP albo swap na innym dysku tylko po UUID (fstab albo `ESP_UUID`/`SWAP_UUID`), inaczej stop. `ROOT_UUID` mówi, czyja jest konfiguracja.
 - **Punkty kontrolne w `/tmp` na dysku to jeszcze nie przerwana instalacja:** ukończony system też je ma (`chroot` albo `finalize` = pomijany), tak samo system, z którego uruchomiono instalator. Czytane jest tylko to, co należy do roota i nie jest dowiązaniem.
 - **Konfiguracja z dysku to dane, nie kod:** `config_load` wykonuje plik jako powłokę, więc `_is_plain_config` wpuszcza tylko linie `NAZWA='wartość'`.
@@ -243,13 +244,16 @@ bash tests/run_all.sh --no-shellcheck  # bez lintu (CI: osobny krok)
 bash tests/test_config.sh        # Config round-trip (13 assertions)
 bash tests/test_hardware.sh      # CPU march + GPU database (32 assertions)
 bash tests/test_disk.sh          # Disk planning dry-run with sfdisk (21 assertions)
-bash tests/test_makeconf.sh      # make.conf generation (29 assertions)
-bash tests/test_checkpoint.sh    # Checkpoint validate + migrate (16 assertions)
+bash tests/test_makeconf.sh      # make.conf generation (35 assertions)
+bash tests/test_checkpoint.sh    # Checkpoint validate + migrate (26 assertions)
 bash tests/test_resume.sh        # Wznowienie: skan, cudze i ukończone systemy, nazwy partycji po zmianie dysków (105 assertions)
-bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigdy (27 assertions)
-bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku (44 assertions)
-bash tests/test_untouched.sh     # Zaglądanie na cudze partycje niczego nie zapisuje (110 assertions)
+bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigdy (60 assertions)
+bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku (45 assertions)
+bash tests/test_untouched.sh     # Zaglądanie na cudze partycje niczego nie zapisuje (112 assertions)
 bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (51 assertions)
+bash tests/test_preflight.sh      # Sieć i DNS bez pinga, flaga dbus dla NetworkManagera (13 assertions)
+bash tests/test_users.sh          # Faza kont, także uruchomiona drugi raz (6 assertions)
+bash tests/test_efi_entry.sh      # Wpis UEFI dla tej partycji, także po wcześniejszej instalacji (8 assertions)
 bash tests/test_multiboot.sh     # Multi-boot: detekcja OS-ów, LUKS/LVM, wykluczenia EFI, nośnik live (dm/loop), pomijanie ESP nośnika, czyszczenie po wipe (67 assertions)
 bash tests/test_infer_config.sh  # Config inference from installed system (59 assertions)
 bash tests/test_hybrid_gpu.sh    # Hybrid GPU + ASUS ROG + recommendation (27 assertions)
@@ -288,7 +292,7 @@ Pojedynczy test = uruchom jego plik bezpośrednio (`bash tests/test_<x>.sh`). Ca
 - **Interpolacja zmiennych w stringach innych języków**: Nie wstawiać zmiennych bashowych bezpośrednio w kod Pythona/Perla. Znaki specjalne mogą złamać składnię lub umożliwić injection. Przekazywać przez zmienne środowiskowe (`GENTOO_PW="${password}" python3 -c "...os.environ['GENTOO_PW']..."`).
 - **`grep -oP` (PCRE) niedostępny w stage3 Gentoo**: `grep` w stage3 jest skompilowany bez PCRE. Zawsze POSIX: `sed 's/.*\[//;s/\].*//'` zamiast `grep -oP '\[\K[^]]+'`.
 - **Gentoo `.DIGESTS` format**: Plik jest GPG clearsigned. Sekcja BLAKE2B jest PRZED SHA512. Parsowanie SHA512: `awk` z tracking sekcji (`/^# SHA512/ { in_sha512=1 }`), nie `grep | head -1` (złapie BLAKE2B).
-- **Checkpointy na dysku docelowym**: Po zamontowaniu migrowane z `/tmp` na `${MOUNTPOINT}/tmp/gentoo-installer-checkpoints/`. Reformatowanie dysku automatycznie kasuje checkpointy. Przy wznowieniu `checkpoint_validate()` weryfikuje artefakty przed pominięciem fazy.
+- **Checkpointy na dysku docelowym**: Po zamontowaniu migrowane z `/tmp` na `${MOUNTPOINT}/tmp/gentoo-installer-checkpoints/`. Reformatowanie dysku automatycznie kasuje checkpointy. Przy wznowieniu `checkpoint_validate()` weryfikuje artefakty przed pominięciem fazy. W chroocie ta sama zmienna przychodzi ze ścieżką gospodarza, więc `main` ustawia ją tam od nowa na `CHECKPOINT_DIR_SUFFIX`; bez tego punkty faz z chroota lądowały w `/mnt/gentoo/mnt/gentoo/tmp/…` i `--resume` ich nie widziało.
 - **stderr redirect a dialog UI**: Gdy stderr przekierowany do log file (`exec 2>>LOG`), `dialog` jest niewidoczny (pisze na stderr). `try()` musi tymczasowo przywrócić stderr (fd 4): `if { true >&4; } 2>/dev/null; then exec 2>&4; fi`.
 - **`dialog` brak w chroot stage3**: Świeży stage3 nie ma `dialog`. `try()` musi mieć text fallback (`read -r` z `/dev/tty`) zamiast `dialog_menu`. Sprawdzanie: `command -v "${DIALOG_CMD:-dialog}"`.
 - **Tworzenie usera/haseł MUSI być przed kernel/desktop**: `system_create_users` była w fazie `users` PO `desktop` (najdłuższa, najbardziej awaryjna faza). Gdy desktop padał, faza `users` nigdy nie ruszała → root z `*` (zablokowany), brak usera → **system bez logowania**. Zablokowało realny GPD Pocket 4. Fix: przeniesione do fazy `users` zaraz po `system_config`, przed `kernel`/`desktop`. Guard: gdy `ROOT_PASSWORD_HASH` puste (resume bez odzyskanych haseł — hashe nie są inferowalne) → `eerror` + NIE ustawia checkpointu `users` (retry zamiast cichego lockoutu). Recovery: Live USB → chroot → `passwd` + `useradd`.
@@ -311,9 +315,10 @@ Pojedynczy test = uruchom jego plik bezpośrednio (`bash tests/test_<x>.sh`). Ca
 - **Hostname validation**: Hostname trafia do `/etc/conf.d/hostname` (source'owany przez OpenRC) i `/etc/hosts`. Walidować regex RFC 1123: `^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`.
 - **`eval echo "~${user}"` → injection**: Zamiast tego `getent passwd "${user}" | cut -d: -f6`.
 - **`try_resume_from_disk()` zwraca 0/1/2/3, nie boolean**: Nie używać `if try_resume_from_disk` — zawsze `rc=0; try_resume_from_disk || rc=$?; case ${rc}`.
-- **DNS na Live ISO**: Live ISO może nie mieć skonfigurowanego DNS. `ensure_dns()` w preflight automatycznie dodaje `8.8.8.8` jeśli ping po IP działa ale po nazwie nie.
+- **DNS na Live ISO**: Live ISO może nie mieć skonfigurowanego DNS. `ensure_dns()` wpisuje `8.8.8.8` i `1.1.1.1`, gdy nazwy się nie rozwiązują, a sieć działa. Nie pyta pingiem (wiele sieci go odrzuca) i nigdy nie kończy instalatora: o braku sieci mówi `has_network`.
 - **Motyw dialog**: `data/dialogrc` ładowany przez `export DIALOGRC=` w `init_dialog()`. Whiptail ignoruje DIALOGRC. Gum używa `GUM_*` env vars.
 - **NIGDY `source /etc/profile` w instalatorze**: Skrypty `/etc/profile.d/` mogą odwoływać się do niezdefiniowanych zmiennych — `set -u` zabija skrypt mimo `|| true` (błąd ekspansji zachodzi PRZED wykonaniem komendy). Ponadto resetuje PATH (gum znika) i LANG. Sam `env-update` wystarczy.
+- **grub-install od 2.16 nie dodaje wpisu UEFI, gdy widzi stary o tej samej ścieżce**, choćby wskazywał partycję, której już nie ma: po ponownej instalacji na tym samym komputerze system nie wstawał, a instalator meldował sukces. Wpis rozpoznaje się po PARTUUID partycji ESP, nigdy po nazwie (`_ensure_efi_entry`, `_verify_efi_entries`).
 - **`stage3_extract` cleanup odmontowuje ESP**: Cleanup usuwał stare pliki przy retry, ale katalog `efi/` (mount point ESP) też był łapany przez `find`. Po ekstrakcji stage3 `grub-install --efi-directory=/efi` failował. Fix: cleanup pomija `efi`, ESP re-montowany po ekstrakcji; safety net w `_execute_chroot_phase()` re-montuje ESP przed chroot.
 - **`STAGE3_FILE` unbound przy resume**: Gdy `stage3_download` checkpoint przetrwa ale faza pominięta, `STAGE3_FILE` nie ustawione. `stage3_verify()`/`stage3_extract()` używają `_find_stage3_file()` (szuka `stage3-amd64-*.tar.xz` na MOUNTPOINT).
 - **`infer_config_from_partition`**: parsowanie make.conf single-line only (nie obsługuje backslash continuation). Układ btrfs z fstab zapisuje jako `@:/:@home:/home`.

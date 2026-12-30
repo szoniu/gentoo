@@ -255,27 +255,36 @@ is_supported_arch() {
     esac
 }
 
-# ensure_dns — Add fallback nameserver if DNS resolution fails
+# ensure_dns — Write working nameservers when names do not resolve and the network is up
+#
+# Asks for names, not for ping: networks that drop ICMP looked like no network at all.
+# Never fails: under set -e that ended the installer with nothing but a warning in the
+# log. Whether there is a network is for has_network to say.
 ensure_dns() {
-    # Quick check — if DNS works, nothing to do
-    if ping -c 1 -W 2 gentoo.org &>/dev/null 2>&1 || \
-       ping -c 1 -W 2 google.com &>/dev/null 2>&1; then
-        return 0
-    fi
-    # DNS failed — check if network is up (raw IP works?)
-    if ! ping -c 1 -W 3 8.8.8.8 &>/dev/null; then
+    local name
+    for name in gentoo.org google.com; do
+        # Time for the second nameserver too: by default the first gets 5 seconds
+        if RES_OPTIONS="timeout:2 attempts:1" timeout 15 getent hosts "${name}" &>/dev/null; then return 0; fi
+    done
+    if ! timeout 3 bash -c 'exec 3<>/dev/tcp/8.8.8.8/53' &>/dev/null && ! ping -c 1 -W 3 8.8.8.8 &>/dev/null; then
         ewarn "No network connectivity (even raw IP fails)"
-        return 1
+        return 0
     fi
     # Network up but DNS broken — force working resolv.conf
     ewarn "DNS resolution failed, writing fallback nameservers"
-    printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n' > /etc/resolv.conf
+    printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n' 2>/dev/null > "${RESOLV_CONF:-/etc/resolv.conf}" ||
+        ewarn "Cannot write ${RESOLV_CONF:-/etc/resolv.conf}"
 }
 
-# has_network — Check basic network connectivity
+# has_network — ping first, then HTTPS: many networks drop ICMP, and virtual machines too
 has_network() {
-    ping -c 1 -W 3 gentoo.org &>/dev/null || \
-    ping -c 1 -W 3 google.com &>/dev/null
+    ping -c 1 -W 3 gentoo.org &>/dev/null && return 0
+    ping -c 1 -W 3 google.com &>/dev/null && return 0
+    if command -v curl &>/dev/null; then
+        curl -fsSL --max-time 5 -o /dev/null https://distfiles.gentoo.org/ &>/dev/null
+    else
+        wget -q -T 5 -O /dev/null https://distfiles.gentoo.org/ &>/dev/null
+    fi
 }
 
 # mount_untouched <partition> <fstype> <dir> [option] — Look at a filesystem of
@@ -458,6 +467,28 @@ checkpoint_drop_from() {
     done
 }
 
+# kernel_images — The kernels in /boot of the system in directory $1 (empty: this one)
+# installkernel calls them kernel-<version>, others vmlinuz-<version>.
+kernel_images() {
+    local f
+    for f in "$1"/boot/vmlinuz-* "$1"/boot/kernel-*; do
+        if [[ -f "${f}" ]]; then echo "${f}"; fi
+    done
+}
+
+# remove_config_copies — Delete the configs with password hashes from the system in root $1
+#
+# The one for --resume, what an interrupted config_save has left next to it, and those
+# copied along with the installer, whatever their names.
+remove_config_copies() {
+    local file
+    rm -f "$1${CONFIG_ON_TARGET}" "$1${CONFIG_ON_TARGET}".??????
+    [[ -n "${CHROOT_INSTALLER_DIR:-}" && -d "$1${CHROOT_INSTALLER_DIR:-}" ]] || return 0
+    while IFS= read -r file; do
+        rm -f "${file}"
+    done < <(grep -rlE '^(ROOT|USER)_PASSWORD_HASH=' "$1${CHROOT_INSTALLER_DIR}" 2>/dev/null || true)
+}
+
 # checkpoint_validate — Check if a checkpoint's artifact actually exists
 # Returns 0 if checkpoint is valid, 1 if it should be re-run
 checkpoint_validate() {
@@ -472,15 +503,14 @@ checkpoint_validate() {
         portage_preconfig)
             [[ -f "${MOUNTPOINT}/etc/portage/make.conf" ]] ;;
         stage3_download|stage3_verify)
+            # stage3_extract deletes the tarball when it is done with it
+            if checkpoint_reached stage3_extract && checkpoint_validate stage3_extract; then return 0; fi
             ls "${MOUNTPOINT}"/stage3-*.tar.* &>/dev/null 2>&1 ;;
         chroot)
             [[ -f "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}/finalize" ]] ;;
         kernel)
-            # A vmlinuz must exist on the target...
-            if ! ls "${MOUNTPOINT}/boot/vmlinuz-"* &>/dev/null 2>&1 && \
-               ! ls /boot/vmlinuz-* &>/dev/null 2>&1; then
-                return 1
-            fi
+            # A kernel must exist on the target, not on the live system...
+            if [[ -z "$(kernel_images "${MOUNTPOINT}")" ]]; then return 1; fi
             # ...and it must be the kernel type the user wants *now*. The
             # checkpoint file records the type it was built for; if the user
             # switched (e.g. dist-kernel → genkernel on a re-run or --resume)

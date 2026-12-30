@@ -106,6 +106,14 @@ assert_eq "it works in a directory of its own" "0" "$(grep -c "MP ${MOUNTPOINT}\
 assert_eq "…and removes it" "" "$(find "${T}" -maxdepth 1 -name 'gentoo-dry-run.*')"
 rm -rf "${CHECKPOINT_DIR}" "${CONFIG_FILE}"
 
+echo "=== Checkpoints of the chroot phases are written where --resume looks ==="
+# The outer process exports the path with the mount point in front. Inside, it led to
+# /mnt/gentoo/tmp/... of the new system: --resume did not list those phases, and a
+# changed KERNEL_TYPE went unnoticed.
+out=$(CHECKPOINT_DIR=/mnt/gentoo/tmp/gentoo-installer-checkpoints _installer 'init_logging() { :; }; _log() { :; }; config_load() { :; }
+    _do_chroot_phases() { echo "INSIDE ${CHECKPOINT_DIR}"; }; main' __chroot_phase || true)
+assert_contains "inside: the path as seen from the new system" "INSIDE /tmp/gentoo-installer-checkpoints" "${out}"
+
 # ---------------------------------------------------------------------------
 for _m in constants logging utils resume dialog config hardware disk stage3 preset; do source "${LIB_DIR}/${_m}.sh"; done
 source "${TUI_DIR}/disk_select.sh"

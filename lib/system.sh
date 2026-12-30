@@ -214,6 +214,18 @@ _set_password_hash() {
         bash -c 'printf "%s:%s\n" "$1" "${_PASSWORD_HASH}" | chpasswd -e' -- "${user}"
 }
 
+# _complete_user — What useradd would have done for account $1, groups $2
+_complete_user() {
+    usermod -s /bin/bash -aG "$2" "$1" || return 1
+    local home
+    home=$(getent passwd "$1" | cut -d: -f6) || return 1
+    [[ -n "${home}" ]] || return 1
+    # Also when the directory is there: it is made first, and owned by root until the end
+    mkdir -p "${home}" || return 1
+    if [[ -d /etc/skel && -z "$(command ls -A "${home}")" ]]; then cp -a /etc/skel/. "${home}/" || return 1; fi
+    chown -R "$1:$(id -g "$1")" "${home}" && chmod 700 "${home}"
+}
+
 system_create_users() {
     einfo "Creating users..."
 
@@ -239,8 +251,16 @@ system_create_users() {
         done
         groups="${valid_groups:-wheel}"
 
-        try "Creating user ${USERNAME}" \
-            useradd -m -G "${groups}" -s /bin/bash "${USERNAME}"
+        # After a power cut in this phase the account is there, perhaps half-made. One of
+        # the system (games, nobody) is not ours: useradd refuses it, and says so.
+        local uid
+        uid=$(id -u "${USERNAME}" 2>/dev/null) || uid=""
+        if [[ "${uid}" =~ ^[0-9]+$ && ${uid} -ge 1000 && ${uid} -lt 60000 ]]; then
+            try "Completing user ${USERNAME}" _complete_user "${USERNAME}" "${groups}"
+        else
+            try "Creating user ${USERNAME}" \
+                useradd -m -G "${groups}" -s /bin/bash "${USERNAME}"
+        fi
 
         if [[ -n "${USER_PASSWORD_HASH:-}" ]]; then
             _set_password_hash "${USERNAME}" "${USER_PASSWORD_HASH}"
@@ -250,9 +270,10 @@ system_create_users() {
         try "Installing sudo" emerge --quiet app-admin/sudo
 
         # Allow wheel group to use sudo
-        mkdir -p /etc/sudoers.d
-        echo "%wheel ALL=(ALL:ALL) ALL" > /etc/sudoers.d/wheel
-        chmod 0440 /etc/sudoers.d/wheel
+        local sudoers="${SUDOERS_DIR:-/etc/sudoers.d}"
+        mkdir -p "${sudoers}"
+        echo "%wheel ALL=(ALL:ALL) ALL" > "${sudoers}/wheel"
+        chmod 0440 "${sudoers}/wheel"
 
         einfo "User ${USERNAME} created with groups: ${groups}"
     fi
@@ -504,9 +525,8 @@ T2EOF
         rm -rf /var/cache/distfiles/* 2>/dev/null || true
     fi
 
-    # Clean up
-    checkpoint_clear
-    rm -f /tmp/gentoo-installer.conf
+    # Checkpoints and the config stay for now: without them a crash here would leave a
+    # finished system that the next run formats. See _do_chroot_phases.
 
     einfo "System finalization complete"
 }

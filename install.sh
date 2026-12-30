@@ -542,6 +542,9 @@ _do_chroot_phases() {
     else
         einfo "Skipping finalization (checkpoint reached)"
     fi
+    # Only now: `finalize` says that this system is finished. The config carries password
+    # hashes: the copy for --resume and those next to the installer, whatever their names.
+    remove_config_copies ""
 
     einfo "=== All chroot phases complete ==="
 }
@@ -658,6 +661,10 @@ main() {
         # Skipped-step record (option B) — durable on @var-log so the
         # end-of-install warning can list what failed-and-was-continued.
         SKIPPED_LOG="/var/log/gentoo-installer-skipped.log"
+        # The variable arrives with the host's path in it. Used in here, it put the
+        # checkpoints where the outer process does not see them.
+        CHECKPOINT_DIR="${CHECKPOINT_DIR_SUFFIX}"
+        export CHECKPOINT_DIR
     fi
 
     # A dry run must not touch the checkpoints, the config or the mount point of a
