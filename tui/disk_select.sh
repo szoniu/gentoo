@@ -119,7 +119,7 @@ Please use manual partitioning instead."
   ${os_name}\n\n\
 Shrinking this partition will resize the filesystem.\n\
 Data should be preserved, but there is always a risk.\n\n\
-Are you sure you want to shrink this partition?" \
+Are you sure you want to shrink this partition?" "defaultno" \
             || return "${TUI_BACK}"
     fi
 
@@ -225,7 +225,7 @@ Enter size in MiB:" \
   Current size: ${total_mib} MiB\n\
   New size:     ${new_part_size} MiB\n\
   Freed space:  ${gentoo_size_mib} MiB (for Gentoo)\n\n\
-Proceed with shrink?" \
+Proceed with shrink?" "defaultno" \
         || return "${TUI_BACK}"
 
     # Export results
@@ -287,7 +287,7 @@ _keep_resumed_disk() {
     # this disk was divided by the auto scheme: a swap partition on it was asked for.
     if [[ -n "${_RESUME_REMEMBERED[SWAP_TYPE]:-}" ]]; then
         resume_recall SWAP_TYPE SWAP_SIZE_MIB
-    elif [[ -z "${SWAP_TYPE:-}${SWAP_PARTITION:-}" && "${PARTITION_SCHEME}" == "auto" ]]; then
+    elif [[ -z "${SWAP_TYPE:-}${SWAP_PARTITION:-}" ]] && _disk_is_ours; then
         local swap
         if swap=$(_swap_next_to_root); then
             SWAP_TYPE="partition" SWAP_PARTITION="${swap}"
@@ -509,7 +509,7 @@ whole disk."
                 if ! dialog_yesno "WARNING: Data Destruction" \
                     "Switch to auto-partitioning?\n\n\
 This DESTROYS ALL DATA on:\n\n  ${TARGET_DISK}\n\n\
-Choose No to go back and pick a different disk or scheme."; then
+Choose No to go back and pick a different disk or scheme." "defaultno"; then
                     return "${TUI_BACK}"
                 fi
                 PARTITION_SCHEME="auto"
@@ -577,7 +577,7 @@ Type ERASE in the next dialog to confirm."
             export ESP_REUSE
 
             dialog_yesno "WARNING: Data Destruction" \
-                "Auto-partitioning will DESTROY ALL DATA on:\n\n  ${TARGET_DISK}\n\nAre you sure?" \
+                "Auto-partitioning will DESTROY ALL DATA on:\n\n  ${TARGET_DISK}\n\nAre you sure?" "defaultno" \
                 || return "${TUI_BACK}"
             ;;
         manual)
@@ -599,21 +599,23 @@ You will then be asked to specify partition paths."
                 "Enter the path to the root partition:" \
                 "/dev/${TARGET_DISK##*/}2") || return "${TUI_BACK}"
 
-            local has_swap
-            has_swap=$(dialog_yesno "Swap Partition" \
-                "Did you create a swap partition?" && echo "yes" || echo "no")
-            if [[ "${has_swap}" == "yes" ]]; then
+            # The answer is the exit code. gum and dialog draw on stdout, so
+            # "$(dialog_yesno ... && echo yes)" was never "yes" (void#37). Esc goes back.
+            local answer=0
+            dialog_yesno "Swap Partition" "Did you create a swap partition?" || answer=$?
+            if [[ ${answer} -gt 1 ]]; then return "${TUI_BACK}"; fi
+            if [[ ${answer} -eq 0 ]]; then
                 SWAP_PARTITION=$(dialog_inputbox "Swap Partition" \
                     "Enter the path to the swap partition:" \
                     "/dev/${TARGET_DISK##*/}3") || return "${TUI_BACK}"
                 export SWAP_PARTITION
             fi
 
-            local esp_reuse
-            esp_reuse=$(dialog_yesno "ESP Reuse" \
-                "Is this an existing ESP with other bootloaders? (e.g., Windows)" \
-                && echo "yes" || echo "no")
-            ESP_REUSE="${esp_reuse}"
+            answer=0
+            dialog_yesno "ESP Reuse" \
+                "Is this an existing ESP with other bootloaders? (e.g., Windows)" || answer=$?
+            if [[ ${answer} -gt 1 ]]; then return "${TUI_BACK}"; fi
+            if [[ ${answer} -eq 0 ]]; then ESP_REUSE="yes"; else ESP_REUSE="no"; fi
 
             export ESP_PARTITION ROOT_PARTITION ESP_REUSE
             ;;

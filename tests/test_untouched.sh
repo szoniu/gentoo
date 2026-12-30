@@ -314,18 +314,19 @@ fsfreeze() { echo "$1 ${2/#${MOUNTPOINT}/TARGET}" >> "${T}/freeze"; [[ "$1" != -
 sync() { echo "sync" >> "${T}/freeze"; }
 mountpoint() { [[ "${NOT_MOUNTED:-}" != 1 ]]; }
 # The filesystem that is mounted counts, not the one in the config
-_settle() { : > "${T}/freeze"; ( DRY_RUN=0; FILESYSTEM=ext4; eval "findmnt() { echo $1; }"; eval "${2:-}"; checkpoint_settle ) >/dev/null 2>&1; paste -sd'|' - < "${T}/freeze"; }
+_settle() { : > "${T}/freeze"; ( DRY_RUN=0; FILESYSTEM=ext4; CHECKPOINT_DIR="${MOUNTPOINT}/cp"; mkdir -p "${CHECKPOINT_DIR}"; eval "findmnt() { echo $1; }"; eval "${2:-}"; checkpoint_settle ) >/dev/null 2>&1; paste -sd'|' - < "${T}/freeze"; }
 assert_eq "xfs" "sync|-f TARGET|-u TARGET" "$(_settle xfs)"
 assert_eq "ext4" "sync" "$(_settle ext4)"
 assert_eq "btrfs" "sync" "$(_settle btrfs)"
 assert_eq "what was not frozen is not thawed" "sync|-f TARGET" "$(_settle xfs NO_FREEZE=1)"
 # fsfreeze takes any directory: it would stop the disk of the running system
 assert_eq "a dry run freezes nothing" "" "$(_settle xfs DRY_RUN=1)"
+assert_eq "checkpoints still in /tmp: what is mounted there can be the disk of an earlier run" "sync" "$(_settle xfs 'CHECKPOINT_DIR=${T}/cp')"
 assert_eq "nor does a target that is not mounted" "sync" "$(_settle xfs NOT_MOUNTED=1)"
 assert_eq "a live system without findmnt: what the config says" "sync|-f TARGET|-u TARGET" "$(_settle "" 'FILESYSTEM=xfs; findmnt() { return 127; }')"
 assert_eq "in the chroot the target is /" "sync|-f /|-u /" "$(_settle xfs '_IN_CHROOT=1 CHECKPOINT_DIR="${CHECKPOINT_DIR_SUFFIX}"')"
 unset -f fsfreeze sync mountpoint
-assert_eq "…after every checkpoint: the directory with them has just changed" "1" "$(sed -n '/^checkpoint_set()/,/^}/p' "${LIB_DIR}/utils.sh" | tail -4 | grep -c '^    checkpoint_settle$')"
+assert_eq "…after every checkpoint: the directory with them has just changed" "1" "$(sed -n '/^checkpoint_set()/,/^}/p' "${LIB_DIR}/utils.sh" | sed -n '/^ *touch /,$p' | grep -c '^    checkpoint_settle$')"
 
 echo "=== Ctrl+C while a partition of somebody else is looked at ==="
 # In a subshell, as most looks are. The partition must not stay read-only.

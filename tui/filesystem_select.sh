@@ -14,8 +14,7 @@ screen_filesystem_select() {
 
             # For btrfs, ask about subvolumes even in manual mode
             if [[ "${FILESYSTEM}" == "btrfs" ]]; then
-                BTRFS_SUBVOLUMES="${BTRFS_DEFAULT_SUBVOLUMES}"
-
+                local create=0
                 dialog_yesno "Btrfs Subvolumes" \
                     "Detected btrfs on ${ROOT_PARTITION}.\n\n\
 Create default subvolumes?\n\n\
@@ -23,12 +22,11 @@ Create default subvolumes?\n\n\
   @home       -> /home\n\
   @var-log    -> /var/log\n\
   @snapshots  -> /.snapshots\n\n\
-Select No to skip subvolume creation." && {
-                    export BTRFS_SUBVOLUMES
-                } || {
-                    BTRFS_SUBVOLUMES=""
-                    export BTRFS_SUBVOLUMES
-                }
+Select No to skip subvolume creation." || create=$?
+                if [[ ${create} -gt 1 ]]; then return "${TUI_BACK}"; fi
+                BTRFS_SUBVOLUMES=""
+                if [[ ${create} -eq 0 ]]; then BTRFS_SUBVOLUMES="${BTRFS_DEFAULT_SUBVOLUMES}"; fi
+                export BTRFS_SUBVOLUMES
             fi
 
             return "${TUI_NEXT}"

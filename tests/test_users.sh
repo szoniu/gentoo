@@ -35,9 +35,9 @@ assert_eq "a new account: made, then its password" "useradd password" "$(_phase 
 assert_eq "cut off after that and run again: groups made sure of, then the password" "groups:wheel owner password" "$(HOME_THERE=1 _phase yes)"
 assert_eq "cut off inside useradd: the home directory too" "groups:wheel owner password yes" "$(_phase yes) $([[ -d "${T}/home/jan" ]] && echo yes)"
 assert_eq "…and the group, which useradd writes after /etc/passwd" "group:1000:jan groups:wheel owner password" "$(NO_GROUP=1 _phase yes)"
-mkdir -p "${T}/root/etc"; touch "${T}"/root/etc/{shadow.ciomTZntL,passwd.cioABCDEF,shadow+,gshadow.lock,passwd.812,passwd,passwd-,shadow.new,shadow.cio}
+mkdir -p "${T}/root/etc"; touch "${T}"/root/etc/{shadow.ciomTZntL,passwd.cioABCDEF,shadow+,gshadow.lock,passwd.812,passwd.20261230,shadow.1.bak,passwd,passwd-,shadow.new,shadow.cio}
 _phase no >/dev/null
-assert_eq "copies of the hashes and locks of an interrupted useradd or chpasswd go, nothing else does" "passwd passwd- shadow.cio shadow.new" \
+assert_eq "copies of the hashes and locks of an interrupted useradd or chpasswd go, nothing else does" "passwd passwd- passwd.20261230 shadow.1.bak shadow.cio shadow.new" \
     "$(find "${T}/root/etc" -mindepth 1 -printf '%f\n' | LC_ALL=C sort | paste -sd' ' -)"
 assert_eq "nobody is not one of ours, whatever its number" "useradd password" "$(_phase nobody)"
 assert_eq "an account of the system by that name: useradd is to refuse it" "useradd password" "$(_phase system)"

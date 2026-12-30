@@ -298,6 +298,9 @@ assert_eq "fstab bez subwolumenów: root bez subvol=" \
 assert_eq "fstab z układem: każdy subwolumin" \
     "/ subvol=@,compress=zstd,noatime,defaults|/home subvol=@home,compress=zstd,noatime,defaults" \
     "$(_fstab)"
+assert_eq "fstab: spacja w nazwie subwoluminu nie rozcina wiersza" \
+    "/ subvol=@,compress=zstd,noatime,defaults|/srv subvol=my\\040data,compress=zstd,noatime,defaults" \
+    "$(BTRFS_SUBVOLUMES="@:/:my data:/srv"; _fstab)"
 
 # Kreator zapisuje konfigurację PRZED partycjonowaniem. Chroot musi dostać stan
 # po montowaniu, inaczej config_load cofnie rozpoznane @ do pustego układu.
@@ -471,6 +474,10 @@ PICK
 else
     echo "  SKIP: gum wymaga Linux x86_64 i polecenia script"
 fi
+
+echo "=== Esc to nie odpowiedź ==="
+assert_eq "odpowiedź to kod wyjścia: okno rysuje na stdout, więc \$(dialog_yesno ... && echo yes) nigdy nie dało yes (void#37)" "" \
+    "$(grep -rn '$(dialog_yesno' "${SCRIPT_DIR}/tui" | grep -v ':[0-9]*: *#' || true)"
 
 echo ""
 echo "=== Results ==="
