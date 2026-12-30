@@ -85,6 +85,18 @@ assert_eq "the installer runs gum and ends well" "0" "$(_installer first "${USE}
 assert_eq "…not the one that was waiting" "not started" "$([[ -e "${T}/planted" ]] && echo started || echo "not started")"
 assert_eq "…but one from a different directory" "yes" "$([[ -n "$(_said first cmd)" && "$(_said first cmd)" != "${first}" ]] && echo yes || echo no)"
 
+echo "=== The directory never gets into PATH ==="
+# Anybody can read its name in /tmp. In the chroot, and here once it is deleted, that
+# name is free: a directory made there would have come first for every command.
+# shellcheck disable=SC2016
+assert_eq "the installer ends well" "0" "$(_installer path 'before="${PATH}"; init_dialog; [[ "${PATH}" == "${before}" ]] && echo same > "${CASE}/path"
+dir="${GUM_CMD%/*}"; remove_bundled_gum; mkdir "${dir}"
+printf "#!/bin/sh\necho started >> \"%s\"\n" "${CASE}/planted" > "${dir}/mountpoint"; chmod +x "${dir}/mountpoint"; cp "${dir}/mountpoint" "${dir}/gum"
+mountpoint -q / || true; command -v gum > "${CASE}/gum" || true; gum --version || true')"
+assert_eq "PATH is as it was" "same" "$(_said path path)"
+assert_eq "…a directory made under the freed name is not used" "" "$(_said path planted)"
+assert_eq "…and there is no gum any more" "" "$(_said path gum)"
+
 echo "=== Nothing is left, however the installer ends ==="
 # shellcheck disable=SC2016
 {
