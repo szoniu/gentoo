@@ -134,8 +134,14 @@ config_is_ours() {
 }
 
 # require_own_config — Stop at a config nobody has named and somebody else has written
+#
+# At one that is not there, too: somebody could put it there before it is read. Once it is
+# ours, nobody else can replace it: /tmp is sticky.
 require_own_config() {
-    if [[ ! -e "${CONFIG_FILE}" && ! -L "${CONFIG_FILE}" ]] || config_is_ours "${CONFIG_FILE}"; then return 0; fi
+    if config_is_ours "${CONFIG_FILE}"; then return 0; fi
+    if [[ ! -e "${CONFIG_FILE}" && ! -L "${CONFIG_FILE}" ]]; then
+        die "Configuration file not found: ${CONFIG_FILE}. Make one with ./install.sh --configure, or name yours: --config FILE"
+    fi
     die "${CONFIG_FILE} was not written by root or by you, or others can change it. Nothing was changed. If it is the one you want, look into it and name it: ./install.sh --install --config ${CONFIG_FILE}"
 }
 

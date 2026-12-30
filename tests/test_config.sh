@@ -180,6 +180,9 @@ printf '%s\n' "TARGET_DISK='/dev/zz-nonexistent-test'" "NOBODY='x'" "HOSTNAME=\$
 assert_eq "--install stops at somebody else's, before it is read" "1 0" "$(_whose 4321)"
 assert_eq "…reads one's own" "0 1" "$(_whose "")"
 assert_eq "…and one that is named, whoever wrote it" "0 1" "$(_whose 4321 --config "${T}/config.conf")"
+# Somebody could put it there between the check and the reading
+assert_eq "one that is not there: stopped by the check, not by the reading" "stopped" \
+    "$( ( CONFIG_FILE="${T}/none"; require_own_config; echo "went on" ) 2>/dev/null || echo stopped)"
 rm -rf "${T}"
 
 echo ""
