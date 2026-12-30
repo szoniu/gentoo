@@ -308,9 +308,14 @@ system_create_users() {
 #
 # A new system has no cron, so the line for crontab was left out, and without a word
 # (gentoo#16). cronie comes with anacron, which catches up on what the computer has
-# slept through.
+# slept through. Another cron somebody has chosen stays: they block each other.
 _setup_openrc_trim() {
     local job="${1:-}/etc/cron.weekly/fstrim"
+    if compgen -G "${1:-}/var/db/pkg/sys-process/[bdf]cron-[0-9]*" >/dev/null; then
+        { crontab -l 2>/dev/null | grep -v fstrim || true; echo "0 3 * * 0 fstrim --all --quiet-unsupported"; } | crontab - || \
+            ewarn "Add a weekly 'fstrim --all' to your cron, it could not be done here"
+        return 0
+    fi
     try "Installing cronie" emerge --quiet sys-process/cronie
     mkdir -p "${job%/*}"
     cat > "${job}" << 'TRIMEOF'
