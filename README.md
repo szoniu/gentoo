@@ -274,7 +274,7 @@ dmesg | grep -i "oom\|killed"
 
 ## Wymagania
 
-- Komputer z **UEFI** (nie Legacy BIOS)
+- Komputer z 64-bitowym **UEFI** (nie Legacy BIOS; na 32-bitowym, jak w tabletach z Atomem, instalator odmówi)
 - **Secure Boot wyłączony** (lub włączony — installer obsługuje MOK signing)
 - Minimum **60 GiB** wolnego miejsca na dysku docelowym
 - Połączenie z internetem (LAN lub WiFi)

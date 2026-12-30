@@ -623,7 +623,10 @@ preflight_checks() {
 
     if [[ "${DRY_RUN}" != "1" ]]; then
         is_root || die "Must run as root"
+        # The wizard refuses these on its first screen; --install does not go through it
+        is_supported_arch || die "Only x86_64 (amd64) is supported. Nothing was changed."
         is_efi || die "UEFI boot mode required"
+        ! is_efi_32bit || die "This machine has 32-bit UEFI firmware. The installed system would never start. Nothing was changed."
         ensure_dns
         has_network || die "Network connectivity required"
     fi

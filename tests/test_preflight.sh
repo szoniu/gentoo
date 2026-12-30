@@ -59,6 +59,44 @@ _nm() {
 assert_eq "the flag is there before emerge starts" "emerge with: net-wireless/wpa_supplicant dbus" "$(_nm)"
 assert_eq "written once, also when the phase runs again" "emerge with: net-wireless/wpa_supplicant dbus" "$(_nm)"
 
+echo "=== A computer the finished system would never start on (gentoo#11) ==="
+# _efi <fw_platform_size, "none" = an old kernel, "bios"> — what the two checks say
+_efi() {
+    ( export EFI_SYSFS="${T}/efi"; rm -rf "${EFI_SYSFS}"
+      if [[ "$1" != bios ]]; then mkdir -p "${EFI_SYSFS}"; fi
+      if [[ "$1" =~ ^[0-9]+$ ]]; then echo "$1" > "${EFI_SYSFS}/fw_platform_size"; fi
+      is_efi && printf efi || printf bios
+      is_efi_32bit && echo " 32" || echo " ok" )
+}
+assert_eq "64-bit firmware" "efi ok" "$(_efi 64)"
+assert_eq "32-bit firmware" "efi 32" "$(_efi 32)"
+assert_eq "an old kernel without fw_platform_size is not a refusal" "efi ok" "$(_efi none)"
+assert_eq "BIOS" "bios ok" "$(_efi bios)"
+
+# _refuses <what is wrong> — preflight_checks of install.sh: the reason, or GOES ON
+_refuses() {
+    ( eval "$(sed -n '/^preflight_checks() {/,/^}/p' "${SCRIPT_DIR}/install.sh")"
+      check_dependencies() { :; }; is_root() { :; }; is_supported_arch() { :; }; is_efi() { :; }; is_efi_32bit() { return 1; }
+      ensure_dns() { echo "GOES ON"; exit 0; }
+      eval "$1"; DRY_RUN=0 FORCE=1; preflight_checks 2>&1 | grep -oE 'GOES ON|32-bit UEFI|Only x86_64|UEFI boot mode required' ) || true
+}
+assert_eq "--install stops before the disk: 32-bit firmware" "32-bit UEFI" "$(_refuses 'is_efi_32bit() { return 0; }')"
+assert_eq "…another architecture" "Only x86_64" "$(_refuses 'is_supported_arch() { return 1; }')"
+assert_eq "…no UEFI" "UEFI boot mode required" "$(_refuses 'is_efi() { return 1; }')"
+assert_eq "…and an ordinary computer goes on" "GOES ON" "$(_refuses ':')"
+
+# _welcome <fw_platform_size> — exit code of the first screen and the title of its last window
+_welcome() {
+    ( export EFI_SYSFS="${T}/efi"; rm -rf "${EFI_SYSFS}"; mkdir -p "${EFI_SYSFS}"; echo "$1" > "${EFI_SYSFS}/fw_platform_size"
+      FORCE=1 DIALOG_CMD=x
+      dialog_msgbox() { echo "$1" > "${T}/window"; }; dialog_yesno() { echo "$1" > "${T}/window"; }
+      is_root() { :; }; has_network() { :; }; is_supported_arch() { :; }
+      source "${SCRIPT_DIR}/tui/welcome.sh"; rc=0; screen_welcome >/dev/null 2>&1 || rc=$?
+      echo "${rc} $(cat "${T}/window")" )
+}
+assert_eq "the wizard: the first screen ends it, also with --force" "2 Unsupported firmware" "$(_welcome 32)"
+assert_eq "…and lets a 64-bit one through" "0 Prerequisites — OK" "$(_welcome 64)"
+
 echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"
