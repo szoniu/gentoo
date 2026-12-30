@@ -280,6 +280,18 @@ rc=0
 output=$(validate_config) || rc=$?
 assert_eq "DRY_RUN=1 skips block device check" "0" "${rc}"
 
+echo ""
+echo "=== Test: typed values that the chroot would refuse to load (gentoo#27) ==="
+# Without this the refusal comes after the disk has been partitioned
+set_valid_config
+EXTRA_PACKAGES='app-editors/vim "www-client/firefox"'
+assert_contains "quotes in the package list" "- EXTRA_PACKAGES must not contain quotes" "$(validate_config 2>/dev/null || true)"
+EXTRA_PACKAGES='>=app-editors/vim-9:0 ~media-libs/foo-1 dev-libs/bar[baz]'
+assert_eq "package atoms are fine" "" "$(validate_config 2>/dev/null || true)"
+EXTRA_PACKAGES="" DGPU_DEVICE_NAME="GeForce \"RTX\" 40\$0"
+assert_eq "so is any name of a device" "" "$(validate_config 2>/dev/null || true)"
+unset EXTRA_PACKAGES DGPU_DEVICE_NAME
+
 # Cleanup
 rm -f "${LOG_FILE}"
 
