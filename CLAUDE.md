@@ -189,7 +189,7 @@ Dla btrfs dodaje `rootflags=subvol=@` (lub innego subvol jeśli `BTRFS_SUBVOLUME
 
 Trzeci backend TUI obok `dialog` i `whiptail`. Statyczny binary zaszyty w repo jako `data/gum.tar.gz` (gum v0.17.0, ~4.5 MB). Zero zależności od sieci.
 
-- **Ekstrakcja**: `_extract_bundled_gum()` w `lib/dialog.sh` → `${GUM_CACHE_DIR}` (`/tmp/gentoo-installer-gum/gum`), `PATH` rozszerzony żeby `command -v gum` działał wszędzie (w tym w `try()`)
+- **Ekstrakcja**: `_extract_bundled_gum()` w `lib/dialog.sh` rozpakowuje do nowego katalogu z `mktemp -d` (`_GUM_DIR`, tylko dla tego przebiegu), `PATH` rozszerzony żeby `command -v gum` działał wszędzie (w tym w `try()`). Kasuje go `remove_bundled_gum` w pułapce wyjścia. Nigdy stała nazwa pod `/tmp`: root uruchomiłby program, który ktoś tam podłożył (void#47)
 - **Priorytet detekcji**: gum > dialog > whiptail (`_detect_dialog_backend`). Opt-out: `GUM_BACKEND=0`. Uszkodzony tarball → automatyczny fallback
 - **Theme**: `_setup_gum_theme()` — env vars (`GUM_CHOOSE_*`/`GUM_INPUT_*`/`GUM_CONFIRM_*`) z cyan (6) accent, matchując `data/dialogrc`
 - **Kluczowy mechanizm**: Desc→tag mapping. `--label-delimiter` jest zepsuty w gum 0.17.0 (nigdy nie zwraca tagów). Zamiast tego osobne tablice `gum_tags[]`/`gum_descs[]`, wyświetlamy tylko opisy, po wyborze mapujemy opis z powrotem na tag. Dotyczy menu/radiolist/checklist
@@ -258,6 +258,7 @@ bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigd
 bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku (57 assertions)
 bash tests/test_untouched.sh     # Zaglądanie na cudze partycje niczego nie zapisuje (117 assertions)
 bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (62 assertions)
+bash tests/test_bundled_gum.sh   # Skąd jest uruchamiany gum: nowy katalog w każdym przebiegu, sprzątanie po Ctrl-C i błędzie (20 assertions)
 bash tests/test_preflight.sh      # Sieć i DNS bez pinga, flaga dbus dla NetworkManagera (13 assertions)
 bash tests/test_users.sh          # Faza kont, także uruchomiona drugi raz (8 assertions)
 bash tests/test_efi_entry.sh      # Wpis UEFI dla tej partycji, także po wcześniejszej instalacji (13 assertions)
