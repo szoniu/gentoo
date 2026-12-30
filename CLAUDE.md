@@ -132,6 +132,10 @@ Systemd ma `timesyncd` w bazie — działa od pierwszego boota. OpenRC nie ma ni
 - Tylko dla OpenRC: instaluje `net-misc/chrony`, `rc-update add chronyd default`, `rc-update add swclock boot` (load saved time przed chronyd discipline)
 - Dla systemd: nic — timesyncd wystarczy
 
+### zram na OpenRC (`_write_zram_init_conf`)
+
+`size0` w `/etc/conf.d/zram-init` to liczba MiB bez jednostki. Z `K` na końcu usługa pomijała urządzenie bez błędu i systemy z OpenRC nie miały swapu wcale. Plik z pakietu to przykład z dwoma urządzeniami (drugie to `/tmp` z `noexec`), więc `num_devices=1` ustawiamy sami.
+
 ### Polityka pamięci dla emerge (`portage.sh` `generate_make_conf`)
 
 Per-package MAKEOPTS limits są ZAWSZE aplikowane (nie tylko ≤8 GB RAM). Dwie warstwy w `/etc/portage/env/`:

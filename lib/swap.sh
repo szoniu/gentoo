@@ -138,27 +138,35 @@ ZRAMEOF
         # Use zram-init for OpenRC
         try "Installing zram-init" emerge --quiet sys-block/zram-init
 
-        # Configure zram-init
-        if [[ -f /etc/conf.d/zram-init ]]; then
-            cat >> /etc/conf.d/zram-init << 'ZRAMEOF'
-
-# Gentoo TUI Installer: zram swap configuration
-type0="swap"
-flag0=""
-size0="$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 2 ))K"
-mlim0=""
-back0=""
-icmp0=""
-algo0="zstd"
-labl0="zram_swap"
-uuid0=""
-ZRAMEOF
-        fi
+        _write_zram_init_conf /etc/conf.d/zram-init
 
         try "Enabling zram-init" rc-update add zram-init boot
 
         einfo "zram-init configured"
     fi
+}
+
+# _write_zram_init_conf <file> — One swap device in half of the memory, 8 GiB at most
+#
+# The same as with zram-generator. The size is a number of MiB: with "K" behind it the
+# service passed the device over, and there was no swap at all. The second device of the
+# example in that file is a /tmp of 2 GiB without exec, in place of the one from fstab.
+_write_zram_init_conf() {
+    if grep '^# Gentoo TUI Installer: zram' "$1" >/dev/null 2>&1; then return 0; fi
+    cat >> "$1" << 'ZRAMEOF'
+
+# Gentoo TUI Installer: zram swap configuration (what is above is only the example)
+num_devices=1
+type0=swap
+flag0=
+size0=$(awk '/^MemTotal:/ { half = int($2 / 2048); print (half > 8192 ? 8192 : half) }' /proc/meminfo)
+mlim0=
+back0=
+icmp0=
+algo0=zstd
+labl0=zram_swap
+uuid0=
+ZRAMEOF
 }
 
 # swap_setup_file — Create and configure a swap file
