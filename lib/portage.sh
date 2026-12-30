@@ -132,9 +132,9 @@ dev-lang/spidermonkey low-memory.conf
 # and leaves the file to be merged by hand.
 llvm-core/llvm low-memory.conf
 llvm-core/clang low-memory.conf
-# gnome-base/mutter: GNOME compositor, heavy parallel C compile that OOM-killed
+# x11-wm/mutter: GNOME compositor, heavy parallel C compile that OOM-killed
 # cc1plus on the 12 GB GPD Pocket 4 (no Qt-style throttle covered it before).
-gnome-base/mutter low-memory.conf
+x11-wm/mutter low-memory.conf
 
 # Qt6 / KDE — 1-2 GB RAM per parallel cc1plus, full -j on 16-thread CPU hits OOM
 # even with 16 GB RAM (seen on AMD Ryzen 7 8840U + 16 GB: cc1plus killed during
@@ -462,6 +462,15 @@ setup_guru_repository() {
     try "Syncing GURU overlay" emerge --sync guru
 }
 
+# _need_guru <package> — GURU for a package that is only there, whatever was chosen
+# Everything in it is ~amd64, and without the keyword emerge stops.
+_need_guru() {
+    local ENABLE_GURU="yes"
+    mkdir -p "${PORTAGE_DIR:-/etc/portage}/package.accept_keywords"
+    echo "$1 ~amd64" > "${PORTAGE_DIR:-/etc/portage}/package.accept_keywords/${1##*/}"
+    setup_guru_repository
+}
+
 # install_hyprland_ecosystem — Hyprland + waybar, wofi, mako, grim, slurp, wl-clipboard, brightnessctl
 install_hyprland_ecosystem() {
     if [[ "${ENABLE_HYPRLAND:-no}" != "yes" ]]; then
@@ -484,12 +493,7 @@ install_hyprland_ecosystem() {
     grep -qxF "gui-wm/hyprland" /etc/portage/package.unmask/hyprland 2>/dev/null || \
         echo "gui-wm/hyprland" >> /etc/portage/package.unmask/hyprland
 
-    # brightnessctl is in GURU overlay (app-misc/brightnessctl), not in ::gentoo
-    # Force-enable GURU if not already enabled (setup_guru_repository checks ENABLE_GURU)
-    local _orig_guru="${ENABLE_GURU:-no}"
-    ENABLE_GURU="yes"
-    setup_guru_repository
-    ENABLE_GURU="${_orig_guru}"
+    _need_guru app-misc/brightnessctl
 
     try "Installing Hyprland ecosystem" emerge --quiet --keep-going \
         gui-wm/hyprland \
@@ -1198,13 +1202,13 @@ install_surface_tools() {
     local -a pkgs=()
 
     if [[ "${ENABLE_IPTSD:-no}" == "yes" ]]; then
-        echo "dev-libs/iptsd ~amd64" >> /etc/portage/package.accept_keywords/surface-tools
-        pkgs+=("dev-libs/iptsd")
+        echo "sys-firmware/iptsd ~amd64" >> /etc/portage/package.accept_keywords/surface-tools
+        pkgs+=("sys-firmware/iptsd")
     fi
 
     if [[ "${ENABLE_SURFACE_CONTROL:-no}" == "yes" ]]; then
-        echo "sys-apps/surface-control ~amd64" >> /etc/portage/package.accept_keywords/surface-tools
-        pkgs+=("sys-apps/surface-control")
+        echo "app-misc/surface-control ~amd64" >> /etc/portage/package.accept_keywords/surface-tools
+        pkgs+=("app-misc/surface-control")
     fi
 
     if [[ ${#pkgs[@]} -gt 0 ]]; then
@@ -1382,7 +1386,9 @@ install_thunderbolt_tools() {
 install_sensor_tools() {
     [[ "${ENABLE_SENSORS:-no}" != "yes" ]] && return 0
     einfo "Installing IIO sensor proxy..."
-    try "Installing iio-sensor-proxy" emerge --quiet gnome-extra/iio-sensor-proxy
+    # No longer in ::gentoo
+    _need_guru gnome-extra/iio-sensor-proxy
+    try "Installing iio-sensor-proxy" emerge --quiet --autounmask-write --autounmask-continue gnome-extra/iio-sensor-proxy
     if [[ "${INIT_SYSTEM:-systemd}" == "systemd" ]]; then
         einfo "iio-sensor-proxy auto-started via systemd/udev"
     else
@@ -1512,17 +1518,16 @@ setup_rog_overlay() {
         try "Installing eselect-repository" emerge --quiet app-eselect/eselect-repository
     fi
 
-    # Prefer the official eselect entry, but it depends on the bundled
-    # repositories.xml — if zgentoo isn't listed there, add it by explicit
-    # git URL (like the Surface overlay) so a missing/stale repositories.xml
-    # doesn't make asusctl/supergfxctl uninstallable.
-    if eselect repository list 2>/dev/null | grep -qi 'zgentoo'; then
-        try "Enabling zGentoo overlay" eselect repository enable zgentoo
+    # The name is "zGentoo": for "zgentoo" eselect says "not in repositories.xml" and
+    # exits with 0. By its address when the list does not have it, so that a stale list
+    # does not make asusctl impossible to install.
+    if eselect repository list 2>/dev/null | grep 'zGentoo' >/dev/null; then
+        try "Enabling zGentoo overlay" eselect repository enable zGentoo
     else
         try "Adding zGentoo overlay (git)" \
-            eselect repository add zgentoo git https://github.com/Sma-Das/zGentoo.git
+            eselect repository add zGentoo git https://lab.simple-co.de/zappel/zGentoo.git
     fi
-    try "Syncing zGentoo overlay" emerge --sync zgentoo
+    try "Syncing zGentoo overlay" emerge --sync zGentoo
 }
 
 # install_rog_tools — Install asusctl and supergfxctl from zGentoo overlay

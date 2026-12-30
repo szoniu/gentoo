@@ -212,7 +212,7 @@ _install_gnome_apps() {
         local pkg
         for pkg in ${cleaned}; do
             case "${pkg}" in
-                gnome-terminal)    try "Installing ${pkg}" emerge --quiet gnome-extra/gnome-terminal ;;
+                gnome-terminal)    try "Installing ${pkg}" emerge --quiet x11-terms/gnome-terminal ;;
                 nautilus)          try "Installing ${pkg}" emerge --quiet gnome-base/nautilus ;;
                 gnome-text-editor) try "Installing ${pkg}" emerge --quiet app-editors/gnome-text-editor ;;
                 firefox-bin)       try "Installing ${pkg}" emerge --quiet www-client/firefox-bin ;;
