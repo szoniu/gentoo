@@ -89,7 +89,7 @@ NIGDY nie ustawiać `ACCEPT_KEYWORDS="~amd64"` globalnie — destabilizuje cały
 
 `-march` trafia do `COMMON_FLAGS`, więc dziedziczy je **każdy** pakiet. Zła wartość to nie
 sub-optymalny kod, tylko albo błąd kompilacji przy pierwszym pakiecie `@world`, albo SIGILL
-w losowym miejscu godziny później. Trzy reguły:
+w losowym miejscu godziny później. Cztery reguły:
 
 1. **Model ID Intela NIE rośnie z generacją.** Arrow Lake-U to `0xB5` (181) — *numerycznie
    starsze* niż Raptor Lake `0xBA` (186). Drabinka `model >= N` w `lookup_cpu_march` jest
@@ -108,10 +108,18 @@ w losowym miejscu godziny później. Trzy reguły:
    CPU (przełożenie dysku do starszej maszyny = rebuild `@world`) — akceptowalna, bo dotyczy
    wyłącznie procesora, którego tablica nie zna.
 
+4. **Rdzenie Atom (Silvermont … Tremont, Alder Lake-N) mają numery wymieszane z Core**, więc
+   drabinka dawała im AVX2 i AVX-512, których nie mają (gentoo#10). Każdy taki model musi być
+   w tablicy jawnie.
+
 `portage_validate_march()` (lib/portage.sh) domyka to w chroocie, zaraz po `portage_sync`
 a **przed** czymkolwiek zbudowanym: kompiluje i linkuje trywialny program z wybranym `-march`
 (samo `-E` przepuściłoby GCC, które zna nazwę, przy binutils zbyt starym, by złożyć te
-instrukcje). Gdy nie przechodzi — przepisuje `make.conf` na `native` → `x86-64-v3` →
+instrukcje). Kompilator przyjmuje jednak nazwę każdego procesora, także takiego, którego
+w komputerze nie ma, dlatego `_march_missing` porównuje zestawy instrukcji tej nazwy z tymi,
+które GCC widzi przy `-march=native`. Porównywane są tylko instrukcje używane bez pytania
+(AVX, BMI, SHA…); SGX, Key Locker i PKU wyłącza czasem firmware i to nie jest powód do zamiany.
+Gdy nie przechodzi — przepisuje `make.conf` na `native` → `x86-64-v3` →
 `x86-64-v2` → `x86-64`, głośno logując zamianę.
 
 ### Konfiguracja kernela (per Gentoo Handbook)

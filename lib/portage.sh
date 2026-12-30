@@ -356,8 +356,12 @@ portage_select_profile() {
 # The test compiles and links a real (if trivial) program rather than only
 # preprocessing: -E would pass on a GCC that knows the name while binutils is
 # too old to assemble the instructions it implies.
+#
+# And the compiler accepts the name of any processor, also of one that is not in this
+# computer: -march=tigerlake on an Atom compiled fine and ended in "Illegal instruction"
+# hours later (gentoo#10). So its instructions are compared with those that GCC finds here.
 portage_validate_march() {
-    local mc="/etc/portage/make.conf"
+    local mc="${MAKE_CONF:-/etc/portage/make.conf}"
     [[ -f "${mc}" ]] || return 0
 
     local march
@@ -372,16 +376,21 @@ portage_validate_march() {
         return 0
     fi
 
+    local missing=""
     if _march_compiles "${march}"; then
-        einfo "Toolchain accepts -march=${march}"
-        return 0
+        missing=$(_march_missing "${march}")
+        if [[ -z "${missing}" ]]; then
+            einfo "Toolchain accepts -march=${march}"
+            return 0
+        fi
+        ewarn "This processor does not have what -march=${march} uses: ${missing}"
+    else
+        ewarn "This GCC does not accept -march=${march} (CPU newer than the toolchain?)"
     fi
-
-    ewarn "This GCC does not accept -march=${march} (CPU newer than the toolchain?)"
 
     local candidate
     for candidate in native x86-64-v3 x86-64-v2 x86-64; do
-        if _march_compiles "${candidate}"; then
+        if _march_compiles "${candidate}" && [[ -z "$(_march_missing "${candidate}")" ]]; then
             sed -i "s/-march=${march}/-march=${candidate}/g" "${mc}"
             CPU_MARCH="${candidate}"
             export CPU_MARCH
@@ -409,6 +418,24 @@ _march_compiles() {
         gcc -march="$1" -x c - -o "${out}" &>/dev/null || rc=1
     rm -f "${out}" 2>/dev/null || true
     return "${rc}"
+}
+
+# _march_instructions — The instruction sets GCC uses with this -march, one a line
+#
+# Those it uses by itself, and those programs switch on by the macro. Not SGX, Key Locker,
+# PKU and the like: firmware switches them off, and nothing is compiled into them unasked.
+_march_instructions() {
+    gcc -march="$1" -dM -E -x c /dev/null 2>/dev/null | \
+        sed -nE 's/^#define __((AVX|AMX|SSE|SSSE|FMA|BMI|SHA|SM[34]|VAES|VPCLMUL|PCLMUL|CMPCC)[A-Z0-9_]*|AES|GFNI|F16C|ADX|LZCNT|POPCNT|MOVBE|TBM|XOP|LWP|3dNOW|3dNOW_A)__ 1$/\1/p' | sort
+}
+
+# _march_missing — What -march=$1 uses and this processor does not have
+# Nothing when GCC cannot tell what is in here: then there is nothing to compare with.
+_march_missing() {
+    local here
+    here=$(_march_instructions native) || here=""
+    if [[ -z "${here}" ]]; then return 0; fi
+    comm -23 <(_march_instructions "$1") <(printf '%s\n' "${here}") | paste -sd' '
 }
 
 # portage_install_cpuflags — Install and run cpuid2cpuflags
