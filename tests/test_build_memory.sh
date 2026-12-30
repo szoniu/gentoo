@@ -39,7 +39,7 @@ _swap() {
       ensure_build_swap ) 3>&1 >/dev/null 2>&1
 }
 assert_eq "enough of both: up to 24 GiB together, as before" "16384" "$(_swap 8192 2000 200000)"
-assert_eq "root of 20 GiB, 8 GB of RAM: 10 GiB stay free for the system" "7712" "$(_swap 8192 2000 18000)"
+assert_eq "root of 20 GiB, 8 GB of RAM: 12 GiB stay free for the system" "5664" "$(_swap 8192 2000 18000)"
 assert_eq "a desktop takes more: 40 GiB, 12 GB of RAM" "11352" "$(_swap 12288 2000 37000 plasma)"
 assert_eq "…and on 28 GiB there is no room for swap at all" "none" "$(_swap 12288 2000 26000 plasma)"
 assert_eq "--resume: what is installed needs no room any more" "8928" "$(_swap 12288 26000 12000 plasma)"

@@ -11,8 +11,9 @@ source "${LIB_DIR}/protection.sh"
 : "${BUILD_SWAP_TARGET_KIB:=25165824}"  # 24 GiB
 readonly BUILD_SWAP_FILE="${MOUNTPOINT:-/mnt/gentoo}/build-swap"
 
-# How big the installed system gets, sources and binary packages included (MiB)
-readonly BUILD_SPACE_MIB=12288 BUILD_SPACE_DESKTOP_MIB=27648
+# How big the system gets while it is built, sources and binary packages included (MiB).
+# Without a desktop 11343 MiB at the most, measured on 30.12.2026 (ext4, systemd).
+readonly BUILD_SPACE_MIB=14336 BUILD_SPACE_DESKTOP_MIB=27648
 
 # _build_swap_room — MiB the build swap may take on the disk of the new system
 #
