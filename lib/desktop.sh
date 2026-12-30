@@ -66,7 +66,7 @@ _install_kde_desktop() {
     try "Installing KDE Plasma" emerge --quiet --autounmask-write --autounmask-continue --keep-going --changed-use kde-plasma/plasma-meta
 
     # Install SDDM display manager
-    try "Installing SDDM" emerge --quiet --autounmask-write --autounmask-continue x11-misc/sddm
+    try "Installing SDDM" emerge --quiet --autounmask-write --autounmask-continue gui-apps/sddm
 
     # Install KDE applications
     _install_kde_apps
