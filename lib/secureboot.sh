@@ -163,10 +163,15 @@ set prefix=(\$root)${grub_dir}
 configfile (\$root)${grub_dir}/grub.cfg
 STUBEOF
 
+    # With Secure Boot on, GRUB takes no module from the disk, only what is built in here.
+    # The second line is what grub-mkconfig asks for with insmod or by a command: without
+    # it every start stopped at "prohibited by secure boot policy, press any key", and the
+    # entry of Windows had no chainloader.
     try "Building standalone GRUB with SBAT" \
         grub-mkstandalone --format=x86_64-efi --output="${grub_tmp}" \
         --sbat="${sbat_csv}" \
-        --modules="part_gpt part_msdos fat ext2 btrfs xfs normal boot linux search search_fs_uuid search_fs_file configfile echo test" \
+        --modules="part_gpt part_msdos fat ext2 btrfs xfs normal boot linux search search_fs_uuid search_fs_file configfile echo test
+                   gzio all_video efi_gop video_bochs video_cirrus font gfxterm gfxmenu png jpeg tga loadenv chain efifwsetup bli gettext reboot halt sleep" \
         "boot/grub/grub.cfg=${stub}"
 
     # Sign with MOK key

@@ -111,6 +111,19 @@ _sbat() {
 assert_eq "the level is that of the installed GRUB" "grub,6" "$(_sbat "grub,6,Free Software Foundation,grub,2.16,x")"
 assert_eq "…or the old one, when it does not say" "grub,4" "$(_sbat "")"
 
+# With Secure Boot on, no module comes from the disk. These are the ones that grub.cfg of a
+# real installation loads, with a theme and an entry of Windows (GRUB 2.16).
+_built_in() {
+    ( export SYS_ROOT="${T}/pkg"; get_uuid() { echo uuid; }; btrfs_root_on_subvolume() { return 1; }; mkdir() { :; }; cp() { :; }; ROOT_PARTITION=/dev/vdz2
+      try() { local a; for a in "$@"; do if [[ "${a}" == --modules=* ]]; then echo ${a#--modules=} >&3; fi; done; }
+      _rebuild_grub_with_sbat /keys ) 3>&1 >/dev/null 2>&1
+}
+_missing=""; _have=" $(_built_in) "
+for _m in part_gpt fat xfs btrfs ext2 gzio all_video efi_gop gfxterm gfxmenu png jpeg tga bli loadenv chain efifwsetup; do
+    if [[ "${_have}" != *" ${_m} "* ]]; then _missing+=" ${_m}"; fi
+done
+assert_eq "every module that grub.cfg asks for is built in" "" "${_missing}"
+
 echo "=== A command to copy arrives as it is ==="
 # On a terminal only: the log file never had this
 _on_terminal() { script -qec "bash -c 'export _GENTOO_INSTALLER=1 LIB_DIR=\"${LIB_DIR}\" LOG_FILE=\"${T}/log\"; source \"${LIB_DIR}/logging.sh\"; eerror \"\$1\"' _ '$1'" /dev/null 2>/dev/null | tr -d '\r' | sed 's/\x1b\[[0-9;]*m//g'; }
