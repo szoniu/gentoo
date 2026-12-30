@@ -38,6 +38,9 @@ assert_eq "8 GB of RAM: swap in half of it, and nothing else" "zram0 swap 4000" 
 assert_eq "64 GB: 8 GiB, as with systemd" "zram0 swap 8192" "$(_service 64000)"
 before=$(cat "${T}/conf"); _write_zram_init_conf "${T}/conf"
 assert_eq "the phase runs again: written once" "${before}" "$(cat "${T}/conf")"
+{ _example; printf '%s\n' '# Gentoo TUI Installer: zram swap configuration' 'type0="swap"' 'size0="4096000K"'; } > "${T}/conf"
+_write_zram_init_conf "${T}/conf"
+assert_eq "left by an earlier version of the installer, without any swap: set right" "zram0 swap 4000" "$(_service 8000)"
 # swap_setup_zram itself
 : > "${T}/calls"
 ( _write_zram_init_conf() { echo "conf $1" >> "${T}/calls"; }; try() { shift; echo "$*" >> "${T}/calls"; }; INIT_SYSTEM=openrc; swap_setup_zram ) >/dev/null 2>&1

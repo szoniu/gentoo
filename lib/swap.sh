@@ -152,7 +152,8 @@ ZRAMEOF
 # service passed the device over, and there was no swap at all. The second device of the
 # example in that file is a /tmp of 2 GiB without exec, in place of the one from fstab.
 _write_zram_init_conf() {
-    if grep '^# Gentoo TUI Installer: zram' "$1" >/dev/null 2>&1; then return 0; fi
+    # Not the block of an earlier version, which made no swap
+    if grep '^# Gentoo TUI Installer: .*what is above' "$1" >/dev/null 2>&1; then return 0; fi
     cat >> "$1" << 'ZRAMEOF'
 
 # Gentoo TUI Installer: zram swap configuration (what is above is only the example)
