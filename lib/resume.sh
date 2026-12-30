@@ -636,7 +636,7 @@ _ask_subvolume_mount() {
         # Not out of the new system with "..", and not where the boot loader or the
         # kernel have their own
         if [[ "${where}" =~ ^/[A-Za-z0-9._/-]+$ && ! "${where}/" =~ /\.\.?/ && \
-              ! "${where}/" =~ ^/(boot|efi|dev|proc|sys|run)/ && ":$2:" != *":${where}:"* ]]; then
+              ":$2:" != *":${where}:"* ]] && ! is_system_directory "${where}"; then
             _SUBVOLUME_MOUNT="${where}"
             return 0
         fi

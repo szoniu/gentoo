@@ -258,8 +258,10 @@ _inferred() {
 assert_eq "wznowienie, fstab bez subvol=: układ jawnie pusty" "[]" "$(_inferred noatime)"
 
 # Układ, z którym montowanie padało zaraz po mkfs, na skasowanym dysku (gentoo#11, #16)
+# _problem <układ> <oczekiwany powód> — ten powód, a gdy żadnego nie ma być, wszystko, co powiedziano
+_problem() { local said; said=$(btrfs_layout_problem "$1"); if [[ -n "$2" && "${said}" == *"$2"* ]]; then echo "$2"; else echo "${said}"; fi; }
 while IFS='|' read -r _layout _why; do
-    assert_eq "układ '${_layout}': ${_why:-dobry}" "${_why}" "$(btrfs_layout_problem "${_layout}" | grep -oF "${_why:-.}" || true)"
+    assert_eq "układ '${_layout}': ${_why:-dobry}" "${_why}" "$(_problem "${_layout}" "${_why}")"
 done <<'UKLADY'
 root:/:home:/home|the root has to be @:/
 @home:/home|the root is missing
@@ -271,6 +273,10 @@ yes|every subvolume needs a mount point
 @:/:@x:/srv/../etc|is not a mount point
 @:/::/srv|cannot be the name
 @:/:a,b:/srv|cannot be the name
+@:/:.:/srv|cannot be the name
+@:/:..:/srv|cannot be the name
+@:/:@tmp:/tmp|belongs to the system
+@:/:@home:/home:@*:/srv|
 @:/:@home:/home:@home:/srv|twice
 @:/:@home:/home:@h2:/home|twice
 @:/:@docs:/home/docs:@home:/home|/home has to come before
@@ -285,17 +291,18 @@ assert_eq "domyślny układ jest dobry" "" "$(btrfs_layout_problem "${BTRFS_DEFA
 # --install omija kreator i jego podsumowanie
 _disks_phase() {
     (
-        FILESYSTEM="${2:-btrfs}" BTRFS_SUBVOLUMES="$1" DRY_RUN=0 _KEEP_DISK=0 TARGET_DISK=/dev/zz-nonexistent-test
+        FILESYSTEM="${2:-btrfs}" BTRFS_SUBVOLUMES="$1" DRY_RUN=0 TARGET_DISK=/dev/zz-nonexistent-test
         _refuse_used_root() { :; }; _confirm_over_finished() { :; }; checkpoint_migrate_to_target() { :; }; _save_config_to_target() { :; }; checkpoint_set() { :; }; checkpoint_reached() { return 1; }
         disk_execute_plan() { echo "FORMAT"; }; mount_filesystems() { echo "MOUNT"; }; einfo() { :; }
         source "${TUI_DIR}/progress.sh"
         _refuse_used_root() { :; }; _confirm_over_finished() { :; }; _save_config_to_target() { :; }
-        "${PHASE_RUNNER}" disks "Disk operations"
+        _KEEP_DISK="${KEEP:-0}"; "${PHASE_RUNNER}" disks "Disk operations"
     ) 2>&1 | grep -oE 'FORMAT|MOUNT|Nothing was changed' | paste -sd' ' -
 }
 PHASE_RUNNER=$(awk '/^[a-z_]+\(\) \{/ { f=$1 } /^        disks\)/ { sub(/\(\)/, "", f); print f; exit }' "${TUI_DIR}/progress.sh")
 assert_eq "zły układ zatrzymuje, zanim ruszy dysk" "Nothing was changed" "$(_disks_phase "root:/")"
 assert_eq "dobry idzie dalej" "FORMAT MOUNT" "$(_disks_phase "@:/")"
+assert_eq "wznowienie: układ jest już na dysku, więc tylko montowanie" "MOUNT" "$(KEEP=1 _disks_phase "@:/:@tmp:/tmp")"
 assert_eq "przy ext4 układ nie ma znaczenia" "FORMAT MOUNT" "$(_disks_phase "root:/" ext4)"
 
 # _custom <odpowiedź na „Use these defaults?”> <kolejne wpisane układy...> — układ i okna z powodem

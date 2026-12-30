@@ -10,6 +10,11 @@ btrfs_root_on_subvolume() {
     [[ "${FILESYSTEM:-}" == "btrfs" && -n "${BTRFS_SUBVOLUMES-@}" ]]
 }
 
+# is_system_directory <path> — Needed before fstab is read, or somebody else mounts there
+is_system_directory() {
+    [[ "$1/" =~ ^/(bin|boot|dev|efi|etc|lib|lib32|lib64|proc|run|sbin|sys|tmp)/ ]]
+}
+
 # btrfs_layout_problem <layout> — Why it cannot be installed that way; nothing when it can
 #
 # The root is on @: GRUB, fstab, the initramfs and --resume all look for it there. With
@@ -27,17 +32,17 @@ btrfs_layout_problem() {
     fi
     for (( idx = 0; idx < ${#parts[@]}; idx += 2 )); do
         name="${parts[idx]}" where="${parts[idx + 1]}"
-        if [[ -z "${name}" || "${name}" == *[,/\\[:cntrl:]]* ]]; then
+        if [[ -z "${name}" || "${name}" == "." || "${name}" == ".." || "${name}" == *[,/\\[:cntrl:]]* ]]; then
             echo "'${name}' cannot be the name of a subvolume here"
         elif [[ ! "${where}" =~ ^/([A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)?$ || "${where}/" =~ /\.\.?/ ]]; then
             echo "'${where}' is not a mount point like /srv"
         elif [[ "${name}" == "@" && "${where}" != "/" ]] || [[ "${name}" != "@" && "${where}" == "/" ]]; then
             echo "the root has to be @:/, and only that"
-        elif [[ "${where}/" =~ ^/(bin|boot|dev|efi|etc|lib|lib32|lib64|proc|run|sbin|sys|tmp)/ ]]; then
+        elif is_system_directory "${where}"; then
             echo "${where} belongs to the system and cannot be a subvolume of its own"
         elif [[ "${seen}" == *":${name}:"* || "${seen}" == *":${where}:"* ]]; then
             echo "${name}:${where} is there twice"
-        elif [[ "${where}" != "/" && "${seen}" == *":${where%/}/"* ]]; then
+        elif [[ "${where}" != "/" && "${seen}" == *":${where}/"* ]]; then
             echo "${where} has to come before what is mounted in it"
         else
             seen+="${name}:${where}:"

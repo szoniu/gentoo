@@ -252,7 +252,8 @@ validate_config() {
         errors+=("SWAP_TYPE=${SWAP_TYPE} requires SWAP_SIZE_MIB > 0")
     fi
 
-    if [[ "${FILESYSTEM:-}" == "btrfs" ]]; then
+    # With --resume it is on the disk already, and the wizard could not change it
+    if [[ "${FILESYSTEM:-}" == "btrfs" && "${MODE:-}" != "resume" ]]; then
         local layout
         layout=$(btrfs_layout_problem "${BTRFS_SUBVOLUMES-${BTRFS_DEFAULT_SUBVOLUMES}}")
         if [[ -n "${layout}" ]]; then errors+=("BTRFS_SUBVOLUMES='${BTRFS_SUBVOLUMES}' — ${layout}"); fi

@@ -510,7 +510,8 @@ _execute_phase() {
             preflight_checks
             ;;
         disks)
-            require_btrfs_layout
+            # What is on a disk that is kept has been mounted before
+            if [[ "${_KEEP_DISK}" != "1" ]]; then require_btrfs_layout; fi
             # A missing 'disks' checkpoint does NOT mean an empty disk
             if [[ "${_KEEP_DISK}" == "1" ]]; then
                 ewarn "Resuming: keeping the partitions of ${TARGET_DISK:-?}, only mounting them"

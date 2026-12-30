@@ -364,6 +364,7 @@ clear_config
 set_valid_config
 FILESYSTEM="btrfs" BTRFS_SUBVOLUMES="root:/:home:/home"
 assert_contains "a root that is not @ is refused" "the root has to be @:/" "$(validate_config 2>&1 || true)"
+assert_eq "…but not with --resume, where nobody can change it" "" "$(MODE=resume validate_config 2>&1 || true)"
 BTRFS_SUBVOLUMES="@:/:@home:/home"
 assert_eq "an ordinary one is not" "" "$(validate_config 2>&1 || true)"
 
