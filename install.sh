@@ -628,12 +628,7 @@ preflight_checks() {
         has_network || die "Network connectivity required"
     fi
 
-    # Sync clock
-    if command -v ntpd &>/dev/null && [[ "${DRY_RUN}" != "1" ]]; then
-        try "Syncing system clock" ntpd -q -g || true
-    elif command -v chronyd &>/dev/null && [[ "${DRY_RUN}" != "1" ]]; then
-        try "Syncing system clock" chronyd -q || true
-    fi
+    if [[ "${DRY_RUN}" != "1" ]]; then sync_clock; fi
 
     einfo "Preflight checks passed"
 }

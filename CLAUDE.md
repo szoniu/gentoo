@@ -33,7 +33,7 @@ lib/                    — Moduły biblioteczne (NIGDY nie uruchamiać bezpośr
 ├── config.sh           — config_save/load/set/get/dump/diff (${VAR@Q} quoting), validate_config()
 ├── hardware.sh         — detect_cpu/gpu/disks/esp/installed_oses, detect_asus_rog, detect_surface, detect_umpc, detect_bitlocker, peripheral detect_*, serialize/deserialize_detected_oses, get_hardware_summary
 ├── disk.sh             — Dwufazowe: disk_plan_* → cleanup_target_disk + disk_execute_plan (sfdisk), mount/unmount_filesystems, get_uuid/partuuid, shrink helpers
-├── network.sh          — check_network, install_network_manager, select_fastest_mirror
+├── network.sh          — check_network, sync_clock (best effort, never through try), install_network_manager, select_fastest_mirror
 ├── stage3.sh           — stage3_get_url/download/verify/extract
 ├── portage.sh          — generate_make_conf (_write_make_conf), portage_sync, profile/cpuflags, install_extra_packages, GURU/Noctalia/Hyprland/Surface/ROG/peripheral installers
 ├── kernel.sh           — kernel_install (dist-kernel, genkernel, surface-kernel, surface-genkernel), _patch_kernel_config, _configure_dracut_root
