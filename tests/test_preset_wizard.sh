@@ -224,7 +224,7 @@ assert_eq "ext4 nie dostaje układu btrfs" "unset" "$(_from_preset "FILESYSTEM='
 
 BTRFS_SUBVOLUMES="@:/:@home:/home"
 assert_eq "układ @/@home: utworzony i zamontowany" \
-    "mount /dev/fake2 T|create @|create @home|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T|mount -o subvol=@home,compress=zstd,noatime /dev/fake2 T/home
+    "mount /dev/fake2 T|create @|create @home|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T|mount --make-private T|mount -o subvol=@home,compress=zstd,noatime /dev/fake2 T/home
 układ=[@:/:@home:/home]" "$(_btrfs_mounts 0)"
 
 # Zmienna nieustawiona znaczy to samo co w config_load i fstab: układ domyślny.
@@ -238,10 +238,10 @@ subvol=@," "$(_unset_mount)"
 
 BTRFS_SUBVOLUMES=""
 assert_eq "pusty układ: root bez subvol=, nic nie powstaje" \
-    "mount /dev/fake2 T|umount|mount -o compress=zstd,noatime /dev/fake2 T
+    "mount /dev/fake2 T|umount|mount -o compress=zstd,noatime /dev/fake2 T|mount --make-private T
 układ=[]" "$(_btrfs_mounts 0)"
 assert_eq "pusty układ, ale @ przygotował użytkownik: montowane @ i zapisane w układzie" \
-    "mount /dev/fake2 T|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T
+    "mount /dev/fake2 T|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T|mount --make-private T
 układ=[@:/]" "$(_btrfs_mounts 1)"
 
 # Wznowienie: instalacja bez subwolumenów ma dać układ jawnie pusty, bo

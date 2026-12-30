@@ -17,7 +17,7 @@ chroot_setup() {
     chroot_teardown 2>/dev/null || true
 
     # Bind mount /proc
-    try "Mounting /proc" mount --types proc /proc "${MOUNTPOINT}/proc"
+    try "Mounting /proc" mount -t proc /proc "${MOUNTPOINT}/proc"
 
     # Bind mount /sys
     try "Mounting /sys" mount --rbind /sys "${MOUNTPOINT}/sys"
