@@ -180,7 +180,7 @@ Dla btrfs dodaje `rootflags=subvol=@` (lub innego subvol jeśli `BTRFS_SUBVOLUME
 - **Czego dysk nie mówi, o to się pyta:** partycja swap dopiero po „tak”, chyba że na dysku nie ma niczego poza naszym rootem, ESP i swapem (`_disk_is_ours`; zaszyfrowany sąsiad nie ma nazwy, a swap ma), subwolumin spoza układu z pytaniem o punkt montowania (puste = zostaw), a brak swapu przed jego fazą to „nie wiadomo”, nie `none`. Inny system na tym samym dysku znaczy dual-boot (`scheme_from_neighbours`).
 - **Po `useradd` i `chpasswd` przerwanych odcięciem prądu zostaje kopia `/etc/shadow` z hashami** (`shadow.cioXXXXXX`, w starszych wersjach `shadow+`) i blokada, przez którą `useradd` odmawia pracy. Sprząta je `_drop_account_leftovers`. Próba z prawdziwymi narzędziami: `tests/e2e/accounts.sh` (Docker).
 - **Pusta lista modułów jądra po odcięciu prądu Gentoo nie dotyczy** (zmierzone 30.12.2026): powtórzona faza robi `emerge` od nowa, `gentoo-kernel-bin` odbudowuje `modules.dep` przed obrazem. Sam `dracut` z pustą listą daje obraz bez modułów i kod 0, więc nie wołaj go bez `depmod`.
-- **`os-prober` w Gentoo montuje każdy btrfs do zapisu** (łatka `btrfs-subvolume-detection`, 1.85), więc na czas `grub-mkconfig` cudze btrfs są zablokowane (`_lock_neighbours`). System na btrfs może przez to nie trafić od razu do menu; `_verify_grub_config` to mówi i podaje polecenie.
+- **`os-prober` w Gentoo montuje każdy btrfs do zapisu** (łatka `btrfs-subvolume-detection`, 1.85), więc na czas `grub-mkconfig` cudze btrfs są zablokowane (`_lock_neighbours`). Znajduje mimo to te same systemy, także nagle wyłączony, z dobrym subwoluminem: taki widzi przez nasz podgląd bez dziennika, więc jedno bez drugiego nie wystarcza (`tests/e2e/os-prober.sh`). System z wpisami w `/boot/loader/entries` (Fedora) nie dostaje na btrfs wpisu ani z blokadą, ani bez. W gotowym systemie blokady nie ma: przed `grub-mkconfig` inne systemy muszą być wyłączone bez hibernacji.
 - **„Nic nie znaleziono” znaczy, że naprawdę niczego nie ma.** Systemu szuka się w każdym subwoluminie btrfs (`_os_releases`), nie według listy nazw. Czego nie da się przeczytać, jest w `UNREADABLE_PARTITIONS` i wymaga `ERASE`, jak LUKS.
 - **Testy zaślepiają polecenia** (`lsblk`, `mount`, `findmnt`, `blkid`), nie funkcje instalatora, i w kodzie nie ma gałęzi „tylko dla testów”: osobna droga ukrywała błędy samego montowania.
 
@@ -275,6 +275,7 @@ bash tests/test_local_scope.sh  # Zmienne `local` referowane spoza deklarującej
 
 bash tests/e2e/accounts.sh       # Konto i hashe po odcięciu prądu, prawdziwe useradd i chpasswd (Docker)
 bash tests/e2e/look.sh           # TYLKO w maszynie testowej, jako root: sumy ext4, xfs, btrfs, f2fs i ntfs po zaglądaniu
+bash tests/e2e/os-prober.sh      # TYLKO w maszynie testowej: prawdziwy os-prober z łatkami Gentoo obok systemów na btrfs
 bash tests/shellcheck.sh         # Lint wszystkich *.sh (severity=warning, excl. SC1091/2034/2154/1090/2155)
 ```
 
