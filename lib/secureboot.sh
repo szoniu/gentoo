@@ -129,8 +129,11 @@ _rebuild_grub_with_sbat() {
     # refuses a GRUB below the level it knows: 4, written here for good, is refused where
     # the firmware has already been told 5 (shim 16.1 brings that with it).
     local sbat_csv="${SYS_ROOT:-}/usr/lib/grub/x86_64-efi/sbat.csv"
+    local work
+    work=$(mktemp -d "${TMPDIR:-/tmp}/gentoo-grub.XXXXXX")
     if [[ ! -s "${sbat_csv}" ]]; then
-        sbat_csv="/tmp/grub-sbat.csv"
+        ewarn "This GRUB does not say its SBAT level, so it gets 4. A newer shim may refuse to start it: then switch Secure Boot off"
+        sbat_csv="${work}/sbat.csv"
         cat > "${sbat_csv}" << 'SBATEOF'
 sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md
 grub,4,Free Software Foundation,grub,2.12,https://www.gnu.org/software/grub/
@@ -138,7 +141,7 @@ SBATEOF
     fi
 
     einfo "Rebuilding GRUB with SBAT section..."
-    local grub_tmp="/tmp/grubx64-sbat.efi"
+    local grub_tmp="${work}/grubx64.efi"
 
     # Embed a REDIRECT STUB, not the full /boot/grub/grub.cfg. Baking the real
     # menu into the signed standalone freezes it: every later kernel update
@@ -147,10 +150,9 @@ SBATEOF
     # is no way to add them without rebuilding+resigning the .efi by hand).
     # The stub just points GRUB at the on-disk grub.cfg — which stays live.
     # grub.cfg itself need not be signed: shim verifies the GRUB binary and the
-    # kernel, not the config. `set prefix` at the external grub dir lets the
-    # external config's `insmod` (gfxterm/png/theme) load modules from disk, so
-    # the graphical menu keeps working too — not just a bare text console.
-    local root_uuid grub_dir stub="/tmp/grub-redirect.cfg"
+    # kernel, not the config. `set prefix` at the external grub dir is where the
+    # theme and the fonts are, and with Secure Boot off also the modules.
+    local root_uuid grub_dir stub="${work}/grub.cfg"
     root_uuid=$(get_uuid "${ROOT_PARTITION}")
     if btrfs_root_on_subvolume; then
         grub_dir="/@/boot/grub"   # root lives on subvol @; GRUB sees the top tree
@@ -167,12 +169,11 @@ STUBEOF
     # The second line is what grub-mkconfig asks for with insmod or by a command: without
     # it every start stopped at "prohibited by secure boot policy, press any key", and the
     # entry of Windows had no chainloader.
+    local modules="part_gpt part_msdos fat ext2 btrfs xfs normal boot linux search search_fs_uuid search_fs_file configfile echo test"
+    modules+=" gzio all_video efi_gop video_bochs video_cirrus font gfxterm gfxmenu png jpeg tga loadenv chain efifwsetup bli gettext reboot halt sleep"
     try "Building standalone GRUB with SBAT" \
         grub-mkstandalone --format=x86_64-efi --output="${grub_tmp}" \
-        --sbat="${sbat_csv}" \
-        --modules="part_gpt part_msdos fat ext2 btrfs xfs normal boot linux search search_fs_uuid search_fs_file configfile echo test
-                   gzio all_video efi_gop video_bochs video_cirrus font gfxterm gfxmenu png jpeg tga loadenv chain efifwsetup bli gettext reboot halt sleep" \
-        "boot/grub/grub.cfg=${stub}"
+        --sbat="${sbat_csv}" --modules="${modules}" "boot/grub/grub.cfg=${stub}"
 
     # Sign with MOK key
     try "Signing GRUB with SBAT" \
@@ -181,7 +182,7 @@ STUBEOF
     # Replace on ESP
     mkdir -p "${efi_dir}"
     cp "${grub_tmp}" "${efi_dir}/grubx64.efi"
-    rm -f "${grub_tmp}" "${stub}" /tmp/grub-sbat.csv
+    rm -rf "${work}"
 
     einfo "GRUB rebuilt with SBAT and signed"
 }
@@ -218,7 +219,7 @@ _find_shim() {
     local dir found
     for dir in /usr/share/shim /usr/lib/shim /usr/lib64/shim /usr/share/shim-signed /usr/lib/shim-signed; do
         [[ -d "${SYS_ROOT:-}${dir}" ]] || continue
-        found=$(find "${SYS_ROOT:-}${dir}" -type f \( -iname 'shimx64.efi' -o -iname 'bootx64.efi' \) 2>/dev/null | LC_ALL=C sort) || true
+        found=$(find "${SYS_ROOT:-}${dir}" \( -iname 'shimx64.efi' -o -iname 'bootx64.efi' \) 2>/dev/null | LC_ALL=C sort) || true
         if [[ -n "${found}" ]]; then echo "${found%%$'\n'*}"; return 0; fi
     done
 }

@@ -98,6 +98,8 @@ _shim_at() {
 assert_eq "sys-boot/shim 15.8 and 16.1" "/usr/share/shim/BOOTX64.EFI" \
     "$(_shim_at /usr/share/shim/BOOTIA32.EFI /usr/share/shim/mmia32.efi /usr/share/shim/BOOTX64.EFI /usr/share/shim/mmx64.efi)"
 assert_eq "a package that keeps its own name" "/usr/lib/shim/15.8/shimx64.efi" "$(_shim_at /usr/lib/shim/15.8/shimx64.efi)"
+assert_eq "a link is good as well" "/usr/share/shim/shimx64.efi" \
+    "$(export SYS_ROOT="${T}/pkg"; rm -rf "${SYS_ROOT}"; mkdir -p "${SYS_ROOT}/usr/share/shim"; ln -s shim.efi "${SYS_ROOT}/usr/share/shim/shimx64.efi"; f=$(_find_shim); echo "${f#"${SYS_ROOT}"}")"
 assert_eq "for 32 bits only: that is not it" "" "$(_shim_at /usr/share/shim/BOOTIA32.EFI)"
 assert_eq "no package" "" "$(_shim_at)"
 # _sbat <the file that came with GRUB> — what the GRUB made for shim says about itself
@@ -109,13 +111,14 @@ _sbat() {
       _rebuild_grub_with_sbat /keys ) 3>&1 >/dev/null 2>&1 | cut -d, -f1-2
 }
 assert_eq "the level is that of the installed GRUB" "grub,6" "$(_sbat "grub,6,Free Software Foundation,grub,2.16,x")"
-assert_eq "…or the old one, when it does not say" "grub,4" "$(_sbat "")"
+assert_eq "…or the old one, when it does not say, and not in silence" "grub,4 said" \
+    "$(ewarn() { [[ "$*" != *"SBAT level"* ]] || echo said > "${T}/said"; }; _sbat "" | tr '\n' ' '; cat "${T}/said")"
 
 # With Secure Boot on, no module comes from the disk. These are the ones that grub.cfg of a
 # real installation loads, with a theme and an entry of Windows (GRUB 2.16).
 _built_in() {
     ( export SYS_ROOT="${T}/pkg"; get_uuid() { echo uuid; }; btrfs_root_on_subvolume() { return 1; }; mkdir() { :; }; cp() { :; }; ROOT_PARTITION=/dev/vdz2
-      try() { local a; for a in "$@"; do if [[ "${a}" == --modules=* ]]; then echo ${a#--modules=} >&3; fi; done; }
+      try() { local a; for a in "$@"; do if [[ "${a}" == --modules=* ]]; then printf '%s' "${a#--modules=}" >&3; fi; done; }
       _rebuild_grub_with_sbat /keys ) 3>&1 >/dev/null 2>&1
 }
 _missing=""; _have=" $(_built_in) "
