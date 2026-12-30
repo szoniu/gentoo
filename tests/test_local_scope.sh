@@ -194,7 +194,7 @@ assert_eq "no local-variable scope leaks" "0" "${count}"
 # Regression guard for the exact bug: kernel_install must declare its own cpuinfo
 kernel_install_declares=0
 awk '/^kernel_install\(\)/ {inf=1} inf && /^[[:space:]]*local cpuinfo=/ {print "yes"; exit} inf && /^\}/ {exit}' \
-    "${SCRIPT_DIR}/lib/kernel.sh" | grep -q yes && kernel_install_declares=1
+    "${SCRIPT_DIR}/lib/kernel.sh" | grep yes >/dev/null && kernel_install_declares=1
 assert_eq "kernel_install() declares its own cpuinfo" "1" "${kernel_install_declares}"
 
 echo ""

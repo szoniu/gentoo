@@ -21,7 +21,7 @@ TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TEMP_DIR}"' EXIT
 mkdir -p "${TEMP_DIR}/bin"
 for tool in sed stat timeout; do
-    if ! "${tool}" --version 2>/dev/null | grep -q GNU; then
+    if ! "${tool}" --version 2>/dev/null | grep GNU >/dev/null; then
         if command -v "g${tool}" >/dev/null 2>&1; then
             ln -s "$(command -v "g${tool}")" "${TEMP_DIR}/bin/${tool}"
         fi
@@ -32,8 +32,8 @@ export PATH="${TEMP_DIR}/bin:${PATH}"
 has_gnu() {
     case "$1" in
         # Bez script test_shrink.sh sam pomija gałąź z pty — przeszkadza tylko obcy script.
-        script) ! command -v script >/dev/null 2>&1 || script --version 2>&1 | grep -q util-linux ;;
-        *) "$1" --version 2>/dev/null | grep -q GNU ;;
+        script) ! command -v script >/dev/null 2>&1 || script --version 2>&1 | grep util-linux >/dev/null ;;
+        *) "$1" --version 2>/dev/null | grep GNU >/dev/null ;;
     esac
 }
 
