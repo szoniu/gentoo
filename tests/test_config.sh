@@ -182,6 +182,15 @@ assert_eq "…reads one's own" "0 1" "$(_whose "")"
 assert_eq "…and one that is named, whoever wrote it" "0 1" "$(_whose 4321 --config "${T}/config.conf")"
 rm -rf "${T}"
 
+echo ""
+echo "=== Test: what the wizard saves can be loaded ==="
+# whiptail puts the chosen items in quotes, and no value with them is taken
+source "${LIB_DIR}/utils.sh"
+source "${LIB_DIR}/dialog.sh"
+WT=$(mktemp -d); printf '#!/bin/sh\nprintf %%s "\\"firefox\\" \\"kate\\"" >&2\n' > "${WT}/whiptail"; chmod +x "${WT}/whiptail"
+assert_eq "a list from whiptail comes without quotes" "firefox kate" "$(DIALOG_CMD="${WT}/whiptail"; dialog_checklist "Apps" firefox "Web" on kate "Text" on 2>/dev/null || true)"
+rm -rf "${WT}"
+
 # Cleanup
 rm -f "${TMPFILE}" "${TMPFILE2}" "${TMPFILE3}" "${LOG_FILE}"
 
