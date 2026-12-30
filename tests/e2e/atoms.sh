@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/e2e/atoms.sh — does every package the installer names still exist?
+# tests/e2e/atoms.sh — does every package the installer names still exist, and can it be installed?
 #
 # Gentoo moves and drops packages, and a name that is gone stops the installation after
 # hours of building (x11-misc/sddm, December 2026). Needs git and the network, about half a
@@ -20,11 +20,17 @@ for p in "$a" "$b" "$c" "$d" "$e"; do wait "$p" || { echo "A repository could no
 
 git -C "${T}/gentoo" show HEAD:profiles/categories > "${T}/categories"
 sed -nE 's|^([^/]+/[^/]+)/[^/]+\.ebuild$|\1|p' "${T}"/*.files | sort -u > "${T}/have"
+# Masked as a whole, usually because it is about to be removed: emerge refuses it already
+git -C "${T}/gentoo" show HEAD:profiles/package.mask | grep -xE '[a-z0-9-]+/[A-Za-z0-9+_-]+' > "${T}/masked"
+sed -nE 's|^([^/]+/[^/]+)/[^/]+\.ebuild$|\1|p' "${T}"/{guru,hyproverlay,linux-surface,zGentoo}.files | sort -u > "${T}/elsewhere"
 
 # category/name in the code, not in comments. The category has to be a real one.
 missing=0 checked=0
 while IFS=$'\t' read -r atom where; do
     (( checked++ )) || true
+    if grep -xF -- "${atom}" "${T}/masked" >/dev/null && ! grep -xF -- "${atom}" "${T}/elsewhere" >/dev/null; then
+        echo "MASKED: ${atom} (${where})"; (( missing++ )) || true; continue
+    fi
     if grep -xF -- "${atom}" "${T}/have" >/dev/null; then continue; fi
     moved=$(git -C "${T}/gentoo" grep -hE "^move ${atom//./\\.} " HEAD -- profiles/updates 2>/dev/null | tail -1) || moved=""
     echo "GONE: ${atom} (${where})${moved:+, ${moved}}"
@@ -37,5 +43,5 @@ done < <(grep -nE '[a-z0-9]+-?[a-z0-9]*/[A-Za-z0-9]' -r lib tui data/*.sh instal
           w = substr(text, RSTART, RLENGTH); text = substr(text, RSTART + RLENGTH)
           sub(/[.,]+$/, "", w); n = split(w, p, "/")
           if (n == 2 && (p[1] in cat) && !((w) in seen)) { seen[w] = 1; print w "\t" where } } }')
-echo "Checked: ${checked}, gone: ${missing}"
+echo "Checked: ${checked}, gone or masked: ${missing}"
 [[ ${checked} -gt 0 && ${missing} -eq 0 ]]
