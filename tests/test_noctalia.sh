@@ -38,6 +38,9 @@ for c in "hyprland:hypr/hyprland.conf:exec-once = noctalia" "niri:niri/config.kd
     assert_eq "the phase runs again: still started once" "1" "$(grep -cxF "${start}" "${conf}" || true)"
 done
 
+printf 'bind = SUPER, Q, killactive' > "${T}/open-end"; _add_line "${T}/open-end" "exec-once = noctalia"
+assert_eq "a file that does not end its last line" "bind = SUPER, Q, killactive|exec-once = noctalia" "$(paste -sd'|' "${T}/open-end")"
+
 echo "=== The package ==="
 ( try() { shift; echo "$*" >> "${T}/calls"; }; mkdir() { :; }; _install_noctalia_compositor() { :; }; _configure_noctalia_autostart() { echo "configure $1" >> "${T}/calls"; }
   eval "$(declare -f install_noctalia_shell | sed "s|/etc/portage|${T}|g")"

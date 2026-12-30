@@ -513,6 +513,8 @@ install_noctalia_shell() {
     # Accept ~amd64 for all GURU packages (Noctalia, niri and their dependencies)
     mkdir -p /etc/portage/package.accept_keywords
     echo "*/*::guru ~amd64" > /etc/portage/package.accept_keywords/guru
+    # Read by --resume when the configuration is lost (_infer_from_guru_noctalia)
+    printf '%s\n' "# Noctalia with ${compositor}" "gui-apps/noctalia ~amd64" > /etc/portage/package.accept_keywords/noctalia
 
     # Install selected Wayland compositor
     _install_noctalia_compositor "${compositor}"
@@ -549,7 +551,7 @@ _install_noctalia_compositor() {
             ;;
         niri)
             mkdir -p /etc/portage/package.accept_keywords
-            echo "gui-wm/niri ~amd64" >> /etc/portage/package.accept_keywords/noctalia-shell
+            echo "gui-wm/niri ~amd64" > /etc/portage/package.accept_keywords/niri
             try "Installing Niri" emerge --quiet --autounmask-write --autounmask-continue gui-wm/niri
             ;;
         sway)
@@ -563,7 +565,10 @@ _install_noctalia_compositor() {
 
 # _add_line <file> <line> — Once: with two of them the shell would be started twice
 _add_line() {
-    grep -xF -- "$2" "$1" >/dev/null 2>&1 || echo "$2" >> "$1"
+    if grep -xF -- "$2" "$1" >/dev/null 2>&1; then return 0; fi
+    # A last line without its end would swallow ours
+    if [[ -n "$(tail -c 1 "$1")" ]]; then echo >> "$1"; fi
+    echo "$2" >> "$1"
 }
 
 # _configure_noctalia_autostart — Configure compositor to start Noctalia Shell

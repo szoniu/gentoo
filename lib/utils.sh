@@ -1010,9 +1010,11 @@ _infer_from_guru_noctalia() {
     fi
 
     local kwdir="${mp}/etc/portage/package.accept_keywords"
-    if [[ -d "${kwdir}" ]] && grep -rq "gui-apps/noctalia-shell" "${kwdir}/" 2>/dev/null; then
+    if grep '^gui-apps/noctalia ' "${kwdir}/noctalia" >/dev/null 2>&1; then
         ENABLE_NOCTALIA="yes"
-        export ENABLE_NOCTALIA
+        NOCTALIA_COMPOSITOR=$(sed -n 's/^# Noctalia with \([a-z]*\)$/\1/p' "${kwdir}/noctalia")
+        : "${NOCTALIA_COMPOSITOR:=hyprland}"
+        export ENABLE_NOCTALIA NOCTALIA_COMPOSITOR
     fi
 }
 
