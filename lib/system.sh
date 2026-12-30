@@ -304,6 +304,26 @@ system_create_users() {
 
 # --- Finalization ---
 
+# _setup_openrc_trim [root directory, for tests] — A weekly TRIM, as with systemd
+#
+# A new system has no cron, so the line for crontab was left out, and without a word
+# (gentoo#16). cronie comes with anacron, which catches up on what the computer has
+# slept through.
+_setup_openrc_trim() {
+    local job="${1:-}/etc/cron.weekly/fstrim"
+    try "Installing cronie" emerge --quiet sys-process/cronie
+    mkdir -p "${job%/*}"
+    cat > "${job}" << 'TRIMEOF'
+#!/bin/sh
+# Weekly TRIM of mounted SSDs, written by the Gentoo TUI Installer
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+exec fstrim --all --quiet-unsupported
+TRIMEOF
+    chmod 0755 "${job}"
+    try "Enabling cronie" rc-update add cronie default
+    einfo "SSD TRIM job added (weekly)"
+}
+
 system_finalize() {
     einfo "Finalizing system..."
 
@@ -347,11 +367,7 @@ system_finalize() {
         systemctl enable fstrim.timer 2>/dev/null || true
         einfo "SSD TRIM timer enabled (weekly)"
     else
-        # OpenRC: install fstrim cron job
-        if command -v crontab &>/dev/null; then
-            (crontab -l 2>/dev/null; echo "0 3 * * 0 /sbin/fstrim -a") | sort -u | crontab - 2>/dev/null || true
-            einfo "SSD TRIM cron job added (weekly)"
-        fi
+        _setup_openrc_trim
     fi
 
     # Install power management for laptops

@@ -131,6 +131,7 @@ Systemd ma `timesyncd` w bazie — działa od pierwszego boota. OpenRC nie ma ni
 
 - Tylko dla OpenRC: instaluje `net-misc/chrony`, `rc-update add chronyd default`, `rc-update add swclock boot` (load saved time przed chronyd discipline)
 - Dla systemd: nic — timesyncd wystarczy
+- TRIM: systemd ma `fstrim.timer`, OpenRC dostaje `sys-process/cronie` i `/etc/cron.weekly/fstrim` (`_setup_openrc_trim`); świeży system nie ma crona, więc dawny wpis do `crontab` nigdy nie powstawał
 
 ### Polityka pamięci dla emerge (`portage.sh` `generate_make_conf`)
 
@@ -287,6 +288,8 @@ Pojedynczy test = uruchom jego plik bezpośrednio (`bash tests/test_<x>.sh`). Ca
 
 - **Przeskok presetu staje na `screen_user_config`**, gdy brakuje czegoś z `ACCOUNT_VARS` (`lib/constants.sh`), a potem idzie na podsumowanie. Wstecz z tego ekranu kończy przeskok.
 - **Droga wstecz omija `screen_preset_save`** (`run_wizard`): „No” wracało tam na podsumowanie z błędami. Samo Esc nie wystarcza, bo whiptail 0.52.24 go nie obsługuje. Kody `dialog_yesno`: „No” 1, Esc 128 (gum) albo 255 (dialog).
+- **Nazwę partycji składa tylko `disk_partition <dysk> <numer>`** (`lib/disk.sh`): `/dev/sda1`, ale `/dev/nvme0n1p1`.
+- **Krok do zrobienia po pierwszym starcie idzie do `/root/POST-INSTALL-NOTES.txt`**, nie tylko przez `ewarn`: log instalacji przewija setki pakietów i nikt go potem nie czyta.
 - **Ekran nie może zgubić wartości z presetu:** zaznaczenia i podpowiedzi bierz ze zmiennej, nie ze stałej.
 - **gum dzieli `--selected` po przecinkach** — w opisach poprzedza je `\,`.
 - **`BTRFS_SUBVOLUMES`: brak zmiennej = układ domyślny (uzupełnia `config_load`), jawnie pusta = bez subwolumenów.** `mount_filesystems` rozpoznaje istniejące `@` i zapisuje je jako `@:/`. O położenie roota pytaj tylko `btrfs_root_on_subvolume()` (`lib/utils.sh`). Chroot dostaje wynik `config_save`, nie kopię `CONFIG_FILE` sprzed partycjonowania.

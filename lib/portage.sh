@@ -1246,6 +1246,28 @@ install_fingerprint_tools() {
     fi
 }
 
+# _note_fprintd_openrc [root directory, for tests] — The step that is left, where it can be found
+# The warnings above are gone after the reboot, among hundreds of packages in the log, and
+# the reader was never asked for a finger (gentoo#16).
+_note_fprintd_openrc() {
+    local notes="${1:-}/root/POST-INSTALL-NOTES.txt"
+    mkdir -p "${notes%/*}"
+    touch "${notes}"; chmod 0600 "${notes}"
+    if grep -F 'fprintd-pam-setup' "${notes}" >/dev/null; then return 0; fi
+    cat >> "${notes}" << 'FPRINTEOF'
+
+=== Fingerprint reader ===
+
+fprintd is installed, but logging in with a finger is not switched on yet: with
+OpenRC that can only be tried on the running system. After the first start:
+
+  fprintd-enroll                     # as your user: save a finger
+  sudo fprintd-pam-setup --check     # says what it would do
+  sudo fprintd-pam-setup             # asks fprintd first, then edits /etc/pam.d/system-auth
+
+FPRINTEOF
+}
+
 # _install_fprintd_openrc_helper — Ship the post-boot PAM setup script (OpenRC)
 #
 # PAM cannot be configured for fprintd from here on OpenRC. fprintd is D-Bus
@@ -1282,6 +1304,7 @@ _install_fprintd_openrc_helper() {
     ewarn "After the first boot, run:  sudo fprintd-pam-setup"
     ewarn "It verifies that fprintd actually answers on D-Bus and only then"
     ewarn "touches /etc/pam.d/system-auth. Dry run: 'fprintd-pam-setup --check'."
+    _note_fprintd_openrc
 }
 
 # _configure_fprintd_pam — Wire pam_fprintd into the auth stack

@@ -68,6 +68,11 @@ disk_plan_show() {
     done
 }
 
+# disk_partition <disk> <number> — Name of a partition: /dev/sda1, but /dev/nvme0n1p1
+disk_partition() {
+    if [[ "$1" =~ [0-9]$ ]]; then echo "$1p$2"; else echo "$1$2"; fi
+}
+
 # disk_plan_auto — Generate auto-partitioning plan using sfdisk
 disk_plan_auto() {
     local disk="${TARGET_DISK}"
@@ -98,27 +103,20 @@ disk_plan_auto() {
         "${sfdisk_script}" \
         sfdisk --force --no-reread "${disk}"
 
-    # Determine partition device names
-    local part_prefix="${disk}"
-    # Handle NVMe and other numbered device names
-    if [[ "${disk}" =~ [0-9]$ ]]; then
-        part_prefix="${disk}p"
-    fi
-
     local part_num=1
-    ESP_PARTITION="${part_prefix}${part_num}"
+    ESP_PARTITION=$(disk_partition "${disk}" "${part_num}")
     disk_plan_add "Format ESP as FAT32" \
         mkfs.vfat -F 32 -n EFI "${ESP_PARTITION}"
     (( part_num++ ))
 
     if [[ "${swap_type}" == "partition" ]]; then
-        SWAP_PARTITION="${part_prefix}${part_num}"
+        SWAP_PARTITION=$(disk_partition "${disk}" "${part_num}")
         disk_plan_add "Format swap partition" \
             mkswap -L swap "${SWAP_PARTITION}"
         (( part_num++ ))
     fi
 
-    ROOT_PARTITION="${part_prefix}${part_num}"
+    ROOT_PARTITION=$(disk_partition "${disk}" "${part_num}")
     _disk_plan_format_root "${ROOT_PARTITION}" "${fs}"
 
     export ESP_PARTITION ROOT_PARTITION SWAP_PARTITION
