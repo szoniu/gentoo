@@ -15,7 +15,7 @@ system_set_timezone() {
     # An old one would be read first by --resume
     rm -f "${SYS_ROOT:-}/etc/timezone"
 
-    if [[ "${INIT_SYSTEM:-systemd}" == "systemd" && -e /dev/rtc ]]; then
+    if [[ "${INIT_SYSTEM:-systemd}" == "systemd" && -e "${SYS_ROOT:-}/dev/rtc" ]]; then
         # Not through try: with --non-interactive it would end the installation over a clock
         hwclock --systohc &>/dev/null || ewarn "The hardware clock could not be set"
     fi
