@@ -495,7 +495,10 @@ install_hyprland_ecosystem() {
 
     _need_guru app-misc/brightnessctl
 
+    # keep-keywords=n: dependencies in ::gentoo may need ~amd64 as well, and without that
+    # option emerge only says so and stops
     try "Installing Hyprland ecosystem" emerge --quiet --keep-going \
+        --autounmask-write --autounmask-continue --autounmask-keep-keywords=n \
         gui-wm/hyprland \
         gui-apps/hyprpaper gui-apps/hypridle gui-apps/hyprlock \
         gui-apps/waybar gui-apps/wofi gui-apps/mako \
@@ -1213,7 +1216,7 @@ install_surface_tools() {
 
     if [[ ${#pkgs[@]} -gt 0 ]]; then
         try "Installing Surface tools" \
-            emerge --quiet --autounmask-write --autounmask-continue "${pkgs[@]}"
+            emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n "${pkgs[@]}"
     fi
 
     # Enable iptsd service
@@ -1388,7 +1391,7 @@ install_sensor_tools() {
     einfo "Installing IIO sensor proxy..."
     # No longer in ::gentoo
     _need_guru gnome-extra/iio-sensor-proxy
-    try "Installing iio-sensor-proxy" emerge --quiet --autounmask-write --autounmask-continue gnome-extra/iio-sensor-proxy
+    try "Installing iio-sensor-proxy" emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n gnome-extra/iio-sensor-proxy
     if [[ "${INIT_SYSTEM:-systemd}" == "systemd" ]]; then
         einfo "iio-sensor-proxy auto-started via systemd/udev"
     else
@@ -1546,7 +1549,7 @@ install_rog_tools() {
     } > /etc/portage/package.accept_keywords/asusctl
 
     try "Installing asusctl + supergfxctl" \
-        emerge --quiet --autounmask-write --autounmask-continue \
+        emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n \
         sys-power/asusctl sys-power/supergfxctl
 
     # Enable systemd services (asusctl requires systemd)
