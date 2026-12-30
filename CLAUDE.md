@@ -289,7 +289,7 @@ Pojedynczy test = uruchom jego plik bezpośrednio (`bash tests/test_<x>.sh`). Ca
 - **Droga wstecz omija `screen_preset_save`** (`run_wizard`): „No” wracało tam na podsumowanie z błędami. Samo Esc nie wystarcza, bo whiptail 0.52.24 go nie obsługuje. Kody `dialog_yesno`: „No” 1, Esc 128 (gum) albo 255 (dialog).
 - **Ekran nie może zgubić wartości z presetu:** zaznaczenia i podpowiedzi bierz ze zmiennej, nie ze stałej.
 - **gum dzieli `--selected` po przecinkach** — w opisach poprzedza je `\,`.
-- **`BTRFS_SUBVOLUMES`: brak zmiennej = układ domyślny (uzupełnia `config_load`), jawnie pusta = bez subwolumenów.** `mount_filesystems` rozpoznaje istniejące `@` i zapisuje je jako `@:/`. O położenie roota pytaj tylko `btrfs_root_on_subvolume()` (`lib/utils.sh`). Chroot dostaje wynik `config_save`, nie kopię `CONFIG_FILE` sprzed partycjonowania.
+- **`BTRFS_SUBVOLUMES`: brak zmiennej = układ domyślny (uzupełnia `config_load`), jawnie pusta = bez subwolumenów.** `mount_filesystems` rozpoznaje istniejące `@` i zapisuje je jako `@:/`. O położenie roota pytaj tylko `btrfs_root_on_subvolume()` (`lib/utils.sh`). **Root zawsze na `@`**: tak szukają go GRUB, fstab, initramfs i `--resume`, więc inny układ (`root:/`, brak punktu montowania, `/etc` osobno) odrzuca `btrfs_layout_problem` w kreatorze, w `validate_config` i przed ruszeniem dysku (gentoo#11). Chroot dostaje wynik `config_save`, nie kopię `CONFIG_FILE` sprzed partycjonowania.
 - **Czekanie na węzły jest w pętli `disk_execute_plan`, zaraz po `sfdisk`**, nie po niej: `mkfs` to następna pozycja tej samej listy.
 - `(( var++ ))` przy var=0 zwraca exit 1 pod `set -e` → zawsze dodawać `|| true`
 - `lib/constants.sh` używa `: "${VAR:=default}"` zamiast `readonly` żeby testy mogły nadpisywać

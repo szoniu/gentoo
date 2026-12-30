@@ -14,6 +14,7 @@ export DRY_RUN=1
 
 source "${LIB_DIR}/constants.sh"
 source "${LIB_DIR}/logging.sh"
+source "${LIB_DIR}/utils.sh"
 source "${LIB_DIR}/config.sh"
 source "${LIB_DIR}/hardware.sh"   # validate_config calls ensure_live_medium_detected
 
@@ -356,6 +357,15 @@ errors_out=$(validate_config 2>&1) && errors_out="${errors_out} NO_ERROR"
 assert_contains "override does not transfer to another disk" "medium the installer booted from" "${errors_out}"
 unset LIVE_MEDIUM_OVERRIDE_DISK
 LIVE_MEDIUM_DISK=""
+
+echo ""
+echo "=== Test: the btrfs layout (gentoo#11) ==="
+clear_config
+set_valid_config
+FILESYSTEM="btrfs" BTRFS_SUBVOLUMES="root:/:home:/home"
+assert_contains "a root that is not @ is refused" "the root has to be @:/" "$(validate_config 2>&1 || true)"
+BTRFS_SUBVOLUMES="@:/:@home:/home"
+assert_eq "an ordinary one is not" "" "$(validate_config 2>&1 || true)"
 
 echo ""
 echo "=== Results ==="

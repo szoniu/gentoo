@@ -59,20 +59,30 @@ Select No to skip subvolume creation." || create=$?
     if [[ "${FILESYSTEM}" == "btrfs" ]]; then
         BTRFS_SUBVOLUMES="${BTRFS_DEFAULT_SUBVOLUMES}"
 
+        local defaults=0
         dialog_yesno "Btrfs Subvolumes" \
             "The following btrfs subvolumes will be created:\n\n\
   @           -> /\n\
   @home       -> /home\n\
   @var-log    -> /var/log\n\
   @snapshots  -> /.snapshots\n\n\
-Use these defaults?" || {
-            local custom
-            custom=$(dialog_inputbox "Custom Subvolumes" \
-                "Enter subvolumes (format: name:mountpoint pairs, colon-separated):\n\
-Example: @:/:@home:/home:@var-log:/var/log" \
-                "${BTRFS_SUBVOLUMES}") || return "${TUI_BACK}"
+Use these defaults?" || defaults=$?
+        if [[ ${defaults} -gt 1 ]]; then return "${TUI_BACK}"; fi    # Esc is not a "no"
+        if [[ ${defaults} -eq 1 ]]; then
+            local custom="${BTRFS_SUBVOLUMES}" problem
+            while true; do
+                custom=$(dialog_inputbox "Custom Subvolumes" \
+                    "Enter subvolumes (format: name:mountpoint pairs, colon-separated).\n\
+The root is always @:/, the others are up to you.\n\
+Example: @:/:@home:/home:@var-log:/var/log\n\n\
+Empty = no subvolumes." \
+                    "${custom}") || return "${TUI_BACK}"
+                problem=$(btrfs_layout_problem "${custom}")
+                if [[ -z "${problem}" ]]; then break; fi
+                dialog_msgbox "Not a Layout" "${custom}\n\n${problem}" || true
+            done
             BTRFS_SUBVOLUMES="${custom}"
-        }
+        fi
 
         export BTRFS_SUBVOLUMES
     else
