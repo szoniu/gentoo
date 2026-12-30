@@ -25,6 +25,11 @@ _efi_entries_here() {
     done <<< "${entries}"
 }
 
+# _esp_partition_number — Which partition of its disk the ESP is; nothing when not known
+_esp_partition_number() {
+    cat "${SYSFS:-/sys}/class/block/$(basename "$(readlink -f "${ESP_PARTITION:-}")")/partition" 2>/dev/null || true
+}
+
 # _ensure_efi_entry — Add the entry that grub-install did not
 #
 # GRUB 2.16 looks at the path of the loader only. An entry left by an earlier
@@ -33,7 +38,7 @@ _efi_entries_here() {
 _ensure_efi_entry() {
     if [[ "${DRY_RUN:-0}" == "1" ]]; then return 0; fi
     local loader='\EFI\Gentoo\grubx64.efi' number entries
-    number=$(cat "${SYSFS:-/sys}/class/block/$(basename "$(readlink -f "${ESP_PARTITION:-}")")/partition" 2>/dev/null) || number=""
+    number=$(_esp_partition_number)
     if [[ -z "${number}" ]] || ! entries=$(_efi_entries_here); then
         ewarn "Cannot check the UEFI boot entry. If the system does not start, add ${loader} in the firmware setup."
         return 0
@@ -550,14 +555,7 @@ _verify_efi_entries() {
 
     elog "EFI boot entries:\n${efi_output}"
 
-    # Check for Gentoo entry (may be "Gentoo" or "Gentoo (Secure Boot)")
-    if [[ "${ENABLE_SECUREBOOT:-no}" == "yes" ]]; then
-        if ! echo "${efi_output}" | grep -qi 'gentoo.*secure boot'; then
-            ewarn "No 'Gentoo (Secure Boot)' EFI entry found — Secure Boot may not work"
-        else
-            einfo "Gentoo (Secure Boot) EFI entry present"
-        fi
-    fi
+    # The one of Secure Boot is made in a later phase, which checks it itself (_verify_shim_entry)
     local here
     if ! here=$(_efi_entries_here); then
         ewarn "Cannot check whether the firmware has an entry for ${ESP_PARTITION:-this disk}"

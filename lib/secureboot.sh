@@ -82,6 +82,8 @@ secureboot_setup() {
     # 7. Queue MOK enrollment (password: gentoo)
     _enroll_mok "${key_dir}"
 
+    _verify_shim_entry
+
     einfo "Secure Boot setup complete"
     if is_secureboot_active; then
         einfo "At first reboot: MokManager will appear → Enroll MOK → password: gentoo"
@@ -275,37 +277,52 @@ _setup_shim() {
             sbsign --key "${priv}" --cert "${cert}" --output "${grub_efi}" "${grub_efi}"
     fi
 
-    # Create EFI boot entry for shim (chainloads signed GRUB)
-    if command -v efibootmgr &>/dev/null; then
-        # Find ESP disk and partition number
-        local esp_dev="${ESP_PARTITION:-}"
-        if [[ -n "${esp_dev}" ]]; then
-            local esp_disk esp_partnum
-            if [[ "${esp_dev}" =~ ^(/dev/nvme[0-9]+n[0-9]+)p([0-9]+)$ ]]; then
-                esp_disk="${BASH_REMATCH[1]}"
-                esp_partnum="${BASH_REMATCH[2]}"
-            elif [[ "${esp_dev}" =~ ^(/dev/[a-z]+)([0-9]+)$ ]]; then
-                esp_disk="${BASH_REMATCH[1]}"
-                esp_partnum="${BASH_REMATCH[2]}"
-            fi
-
-            if [[ -n "${esp_disk:-}" && -n "${esp_partnum:-}" ]]; then
-                # Remove existing "Gentoo (Secure Boot)" entries
-                local bootnum
-                while bootnum=$(efibootmgr 2>/dev/null | grep -i "Gentoo (Secure Boot)" | \
-                    sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\).*/\1/p' | head -1) && [[ -n "${bootnum}" ]]; do
-                    efibootmgr --delete-bootnum --bootnum "${bootnum}" &>/dev/null || break
-                done
-
-                try "Creating Secure Boot EFI entry" \
-                    efibootmgr --create --disk "${esp_disk}" --part "${esp_partnum}" \
-                    --label "Gentoo (Secure Boot)" \
-                    --loader "\\EFI\\gentoo\\shimx64.efi"
-            fi
-        fi
-    fi
+    _ensure_shim_entry
 
     einfo "Shim installed on ESP"
+}
+
+# _ensure_shim_entry — The firmware starts shim from THIS ESP, before anything else
+#
+# With Secure Boot on it is the only loader the firmware accepts: the entry "Gentoo"
+# points to a GRUB signed with our own key. Without this one the computer does not start,
+# and there is no MokManager to repair it with. An ESP on eMMC (/dev/mmcblk0p1) used to be
+# passed over without a word (gentoo#11).
+_ensure_shim_entry() {
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then return 0; fi
+    local loader='\EFI\gentoo\shimx64.efi' number disk entry
+    number=$(_esp_partition_number)
+    disk=$(whole_disk_of "${ESP_PARTITION:-}")
+    if [[ -n "${number}" ]]; then
+        # Made anew, because a new one is put first in the order. Only ours: other
+        # installations have entries with the same name.
+        while IFS= read -r entry; do
+            if [[ "${entry}" =~ ^Boot([0-9A-Fa-f]{4}) ]]; then
+                efibootmgr -q -b "${BASH_REMATCH[1]}" -B 2>/dev/null || true
+            fi
+        done < <(_efi_entries_here | grep -iF "${loader}" || true)
+        try "Creating Secure Boot EFI entry" \
+            efibootmgr -q -c -d "${disk}" -p "${number}" -L "Gentoo (Secure Boot)" -l "${loader}"
+    fi
+}
+
+# _verify_shim_entry — Last step of the phase, also when no shim was found at all
+_verify_shim_entry() {
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then return 0; fi
+    local loader='\EFI\gentoo\shimx64.efi' number disk
+    if _efi_entries_here | grep -iF "${loader}" >/dev/null; then
+        einfo "Gentoo (Secure Boot) EFI entry present"
+        return 0
+    fi
+    number=$(_esp_partition_number)
+    disk=$(whole_disk_of "${ESP_PARTITION:-}")
+    eerror "There is no UEFI boot entry for shim: with Secure Boot on, this computer will NOT start."
+    eerror "Leave Secure Boot off until you have added it: efibootmgr -c -d ${disk:-DISK} -p ${number:-NUMBER} -L 'Gentoo (Secure Boot)' -l '${loader}'"
+    # Shown again in the last window
+    if [[ -n "${SKIPPED_LOG:-}" ]]; then
+        { printf '%s\t%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" \
+            "UEFI boot entry for Secure Boot: leave Secure Boot off until it is added" >> "${SKIPPED_LOG}"; } 2>/dev/null || true
+    fi
 }
 
 # _enroll_mok — Queue MOK key for enrollment at next reboot
