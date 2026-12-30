@@ -703,6 +703,7 @@ main() {
             ;;
         install)
             config_load "${CONFIG_FILE}"
+            require_valid_config
             deserialize_detected_oses
             init_dialog
             screen_progress

@@ -278,3 +278,16 @@ validate_config() {
 
     return 0
 }
+
+# require_valid_config — For --install, which goes past the wizard and its summary
+#
+# validate_config was called by the summary alone, so a file with FILESYSTEM='ext5', or
+# without a password, went on to a disk that was then erased (gentoo#18). Not for
+# --resume: what it reads back from the disk has no password hashes.
+require_valid_config() {
+    local errors
+    # Only the wizard looks for it, and it is this computer that is being installed
+    if [[ -z "${GPU_VENDOR:-}" ]]; then detect_gpu || true; fi
+    errors=$(validate_config) && return 0
+    die "This configuration cannot be installed. Nothing was changed."$'\n'"${errors}"$'\n'"Correct the file, or run ./install.sh for the wizard."
+}
