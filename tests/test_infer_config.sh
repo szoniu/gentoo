@@ -386,7 +386,46 @@ infer_config_from_partition "/dev/sda2" "ext4" || rc=$?
 
 assert_eq "Return code 0" "0" "${rc}"
 assert_eq "INIT_SYSTEM fallback openrc" "openrc" "${INIT_SYSTEM:-}"
-assert_eq "SWAP_TYPE none (no swap detected)" "none" "${SWAP_TYPE:-}"
+assert_eq "SWAP_TYPE unknown (no swap, and no word of the swap phase)" "unknown" "${SWAP_TYPE:-unknown}"
+
+rm -rf "${ROOTS}"
+
+# ================================================================
+echo ""
+echo "=== Test 8b: no swap in fstab ==="
+
+# Nothing about swap in the system
+clear_config_vars
+export ROOTS="$(mktemp -d)"
+export UUID_MAP="${ROOTS}/uuid_map"
+
+local_root="${ROOTS}/mnt/sda2"
+mkdir -p "${local_root}/etc"
+
+cat > "${ROOTS}/uuid_map" <<'MAP'
+aaaa-1111 /dev/sda1
+bbbb-2222 /dev/sda2
+MAP
+
+cat > "${local_root}/etc/fstab" <<'FSTAB'
+UUID=bbbb-2222  /          ext4  defaults  0 1
+UUID=aaaa-1111  /boot/efi  vfat  defaults  0 2
+FSTAB
+
+rc=0
+infer_config_from_partition "/dev/sda2" "ext4" || rc=$?
+assert_eq "SWAP_TYPE unknown: the swap phase has not run yet" "unknown" "${SWAP_TYPE:-unknown}"
+
+unset SWAP_TYPE
+mkdir -p "${CHECKPOINT_DIR}"; touch "${CHECKPOINT_DIR}/swap_setup"
+infer_config_from_partition "/dev/sda2" "ext4" || true
+assert_eq "SWAP_TYPE none (no swap after the swap phase)" "none" "${SWAP_TYPE:-}"
+rm -rf "${CHECKPOINT_DIR}"
+
+
+clear_config_vars; mkdir -p "${local_root}/etc/systemd"; touch "${local_root}/etc/systemd/zram-generator.conf"
+infer_config_from_partition "/dev/sda2" "ext4" || true
+assert_eq "SWAP_TYPE zram, by the service this installer makes" "zram" "${SWAP_TYPE:-}"
 
 rm -rf "${ROOTS}"
 

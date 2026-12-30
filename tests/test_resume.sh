@@ -146,6 +146,9 @@ _reset; _disk sda sda1:ext4:R1 sda2:btrfs:R2; mkdir -p "${DEV}/sda1/etc"
 rc=0; try_resume_from_disk >/dev/null 2>&1 || rc=$?
 assert_eq "a partition that cannot be mounted: said by name, not 'nothing found'" "3 1" "${rc} $(grep -c 'could not be mounted: /dev/sda2[.]' <<< "${RESUME_PROBLEM}")"
 _reset; _disk sda sda1:ext4:R1 sda2:ext4:R2; mkdir -p "${DEV}/sda1"; _install sda2 "" 1
+# …the first one is not a directory the mount stub can copy
+_reset; _disk sda sda1:ext4:R1 sda2:ext4:R2; _install sda2 "" 1
+assert_eq "…and known about when another one is taken" "0 /dev/sda2 /dev/sda1" "$(rc=0; try_resume_from_disk >/dev/null 2>&1 || rc=$?; echo "${rc} ${RESUME_FOUND_PARTITION} ${RESUME_UNREADABLE:-}")"
 assert_eq "goes on when the first partition has nothing" "0 /dev/sda2" "$(_resume)"
 
 # Mounting the top level of a btrfs always works, so it would hide @
@@ -351,15 +354,29 @@ assert_eq "btrfs, layout lost: the subvolumes that are there" "btrfs [@:/:@home:
 assert_eq "…also when the screen said 'no subvolumes'" "btrfs [@:/:@home:/home]" "$(ANSWER="" _layout /dev/sdb2 btrfs)"
 # A subvolume is told by its inode number; here by a file in it
 _is_btrfs_subvolume() { [[ -e "$1/.subvolume" ]]; }
-_opt() { ( _reset; _moved; mkdir -p "${DEV}/sdb2/@" "${DEV}/sdb2/@home" "${DEV}/sdb2/@opt" "${DEV}/sdb2/plain"; touch "${DEV}/sdb2/@opt/.subvolume"
-           if [[ -n "${HIDDEN:-}" ]]; then mkdir "${DEV}/sdb2/${HIDDEN}"; touch "${DEV}/sdb2/${HIDDEN}/.subvolume"; fi
-           RESUME_FOUND_PARTITION=/dev/sdb2 RESUME_FOUND_FSTYPE=btrfs; unset BTRFS_SUBVOLUMES; resume_remember; BTRFS_SUBVOLUMES="$1"; dialog_msgbox() { echo "$2" > "${T}/said"; }
-           rc=0; resume_keep_layout >/dev/null 2>&1 || rc=$?; echo "${rc} ${BTRFS_SUBVOLUMES}" ); }
-assert_eq "a subvolume of the user's own is not dropped in silence: back to the screen" "1 @:/:@home:/home" "$(_opt "@:/:@home:/home")"
-assert_eq "…which names it, and no ordinary directory" "1 0" "$(grep -c '^  @opt$' <<< "$(printf '%b' "$(cat "${T}/said")")") $(grep -c plain "${T}/said" || true)"
-assert_eq "a mount point typed in wins over the default one" "0 @:/:@home:/data:@opt:/opt" "$(_opt "@:/:@home:/data:@opt:/opt")"
-assert_eq "one with a hidden name is noticed too" "1 .x" "$(HIDDEN=.x _opt "@:/:@opt:/opt" | cut -c1) $(grep -o '[.]x' "${T}/said" | head -1)"
-assert_eq "named there, it is mounted where the user wants it" "0 @:/:@opt:/opt:@home:/home" "$(_opt "@:/:@opt:/opt")"
+# _own <answer of the filesystem screen> <answers to "where is it mounted?"...> — on the
+# disk: @, @home, the user's own @opt and a plain directory. "cancel" is Cancel.
+_own() {
+    (
+        _reset; _moved; mkdir -p "${DEV}/sdb2/@" "${DEV}/sdb2/@home" "${DEV}/sdb2/${OWN:-@opt}" "${DEV}/sdb2/plain"; touch "${DEV}/sdb2/${OWN:-@opt}/.subvolume"
+        RESUME_FOUND_PARTITION=/dev/sdb2 RESUME_FOUND_FSTYPE=btrfs; unset BTRFS_SUBVOLUMES; resume_remember; BTRFS_SUBVOLUMES="$1"; shift
+        : > "${T}/said"; printf '%s\n' "$@" > "${T}/answers"; dialog_msgbox() { :; }
+        dialog_inputbox() { echo "$1" >> "${T}/said"; local a; a=$(head -1 "${T}/answers"); sed -i 1d "${T}/answers"; [[ "${a}" != cancel ]] || return 1; echo "${a}"; }
+        rc=0; resume_keep_layout >/dev/null 2>&1 || rc=$?; echo "${rc} ${BTRFS_SUBVOLUMES}"
+    )
+}
+assert_eq "a subvolume of the user's own is not dropped in silence: where is it mounted?" "0 @:/:@home:/home:@opt:/opt" "$(_own "@:/:@home:/home" /opt)"
+assert_eq "…it is named, a plain directory is not" "Subvolume @opt" "$(cat "${T}/said")"
+assert_eq "…also with a hidden name, or one with a space" "Subvolume .x Subvolume my data" \
+    "$(OWN=.x _own "" "" >/dev/null; cat "${T}/said" | paste -sd' ') $(OWN="my data" _own "" "" >/dev/null; cat "${T}/said")"
+assert_eq "it can belong to another system: no answer leaves it alone" "0 @:/:@home:/home" "$(_own "@:/:@home:/home" "")"
+assert_eq "not a path, or a place that is taken: asked again" "0 @:/:@home:/home:@opt:/srv 3" "$(_own "" "opt" "/home" "/srv") $(grep -c . "${T}/said")"
+assert_eq "Cancel goes back, and what is known stays" "1 @:/:@home:/home" "$(_own "@:/:@home:/home" cancel)"
+assert_eq "named on the screen, it is mounted where the user wants it" "0 @:/:@home:/home:@opt:/opt" "$(_own "@:/:@opt:/opt")"
+assert_eq "a mount point typed in wins over the default one" "0 @:/:@home:/data:@opt:/opt" "$(_own "@:/:@home:/data:@opt:/opt")"
+assert_eq "one without a mount point does not shift the others" "0 @:/:@home:/home:@opt:/opt" "$(_own "@:/:@opt")"
+# Mounted the other way round, /home would cover it
+assert_eq "what is inside another one is mounted after it" "0 @:/:@home:/home:@opt:/home/opt" "$(_own "@:/:@opt:/home/opt")"
 rc=0; ( mount() { return 32; }; _layout /dev/sdb2 btrfs ) > "${T}/out" 2>/dev/null || rc=$?
 assert_eq "btrfs that cannot be read: stop, not 'no subvolumes'" "1 " "${rc} $(cat "${T}/out")"
 assert_eq "btrfs without subvolumes: none are created next to it" "btrfs []" "$(_layout /dev/sdb3 btrfs)"
@@ -384,12 +401,16 @@ assert_eq "…and none is made up" "0" "$(_refreshed "")"
 
 # _swap <swap partitions on the disk...> — "partition" chosen again in the wizard
 _swap() {
-    ( _reset; _disk sda "$@"; RESUME_FOUND_PARTITION=/dev/sda2 RESUME_FOUND_FSTYPE=ext3 SWAP_TYPE=partition SWAP_PARTITION=""; unset BTRFS_SUBVOLUMES
+    ( _reset; _disk sda "$@"; RESUME_FOUND_PARTITION=/dev/sda2 RESUME_FOUND_FSTYPE=ext3 SWAP_TYPE=partition SWAP_PARTITION="" SWAP_SIZE_MIB=4096; unset BTRFS_SUBVOLUMES
+      PARTITION_SCHEME="${SCHEME:-auto}"; dialog_msgbox() { :; }; dialog_yesno() { [[ "${3:-}" == defaultno && "${SHARE:-}" == yes ]]; }
       lsblk() { case "$*" in "-lnpo PATH,FSTYPE "*) awk '{ print $1, $3 }' "${TAB}" ;; -nsrpo*) echo "/dev/sda disk" ;; esac; }
-      resume_keep_layout >/dev/null 2>&1; echo "${SWAP_TYPE}:${SWAP_PARTITION} ${FILESYSTEM}" )
+      resume_keep_layout >/dev/null 2>&1; echo "${SWAP_TYPE}:${SWAP_PARTITION}${SWAP_SIZE_MIB:+ ${SWAP_SIZE_MIB}} ${FILESYSTEM}" )
 }
-assert_eq "swap partition: the one that is there; ext3 goes under the name ext4" "partition:/dev/sda3 ext4" "$(_swap sda2:ext3:R1 sda3:swap:S1)"
+assert_eq "swap partition: the one that is there; ext3 goes under the name ext4" "partition:/dev/sda3 4096 ext4" "$(_swap sda2:ext3:R1 sda3:swap:S1)"
 assert_eq "none there: no swap, and not a promise of one" "none: ext4" "$(_swap sda2:ext3:R1)"
+assert_eq "two: nobody can tell which" "none: ext4" "$(_swap sda2:ext3:R1 sda3:swap:S1 sda4:swap:S2)"
+assert_eq "next to another system it can be theirs: not without asking" "none: ext4" "$(SCHEME=dual-boot _swap sda2:ext3:R1 sda3:swap:S1)"
+assert_eq "…and used when the user says so" "partition:/dev/sda3 4096 ext4" "$(SCHEME=dual-boot SHARE=yes _swap sda2:ext3:R1 sda3:swap:S1)"
 assert_eq "no ESP in the config: stop" "stop" "$(_rebase _same /dev/sda2 ESP_PARTITION=)"
 
 _uuid() { ( BLKID="$1"; blkid() { echo "${BLKID}"; }; get_uuid /dev/sda2 || echo none ); }

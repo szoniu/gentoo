@@ -1008,6 +1008,8 @@ _infer_swap_type() {
         return 0
     fi
 
+    # Nothing there yet is not "none": before the swap phase it is only not known
+    checkpoint_reached "swap_setup" || return 0
     SWAP_TYPE="none"
     export SWAP_TYPE
 }
@@ -1033,6 +1035,7 @@ _infer_desktop_type() {
 }
 
 # _infer_partition_scheme — Determine if auto or dual-boot
+# By the disk of the ESP. Another system on the same disk: scheme_from_neighbours.
 _infer_partition_scheme() {
     local esp_disk="" root_disk=""
 

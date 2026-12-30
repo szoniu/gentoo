@@ -13,6 +13,8 @@ RESUME_HAS_CONFIG=0
 RESUME_FSTAB=""
 # RESUME_PROBLEM — why the search ended without an answer (code 3)
 RESUME_PROBLEM=""
+# RESUME_UNREADABLE — partitions that could not be mounted, so not looked into
+RESUME_UNREADABLE=""
 
 # --- Looking at the disks (read-only) ---
 
@@ -157,9 +159,10 @@ _copy_resume_data() {
 }
 
 # _scan_filesystems — Look at every filesystem the kernel can see right now
-# Fills _RESUME_CANDIDATES with "partition fstype" and changes nothing else.
+# Fills _RESUME_CANDIDATES with "partition fstype", adds to RESUME_UNREADABLE and
+# changes nothing else.
 _scan_filesystems() {
-    local part fstype rc
+    local part fstype rc unread
     _RESUME_CANDIDATES=()
     while IFS=' ' read -r part fstype; do
         case "${fstype}" in
@@ -170,10 +173,13 @@ _scan_filesystems() {
         if findmnt -rn -o TARGET -S "${part}" 2>/dev/null | grep -x '/' >/dev/null; then continue; fi
         rc=0
         with_installed_root "${part}" "${fstype}" _is_resumable "$(get_uuid "${part}" || true)" || rc=$?
+        # A container is closed again after the look, so its partition is named
+        unread="${1:-${part}}"
         if [[ ${rc} -eq 0 ]]; then
             _RESUME_CANDIDATES+=("${part} ${fstype}")
-        elif [[ ${rc} -eq 32 && " ${_RESUME_UNREADABLE:-} " != *" ${part} "* ]]; then
-            _RESUME_UNREADABLE+="${_RESUME_UNREADABLE:+ }${part}"
+        elif [[ ${rc} -eq 32 && " ${RESUME_UNREADABLE} " != *" ${unread} "* ]]; then
+            ewarn "${part} (${fstype}) cannot be mounted, so it is not known what is on it"
+            RESUME_UNREADABLE+="${RESUME_UNREADABLE:+ }${unread}"
         fi
     done < <(lsblk -lnpo PATH,FSTYPE 2>/dev/null || true)
     [[ ${#_RESUME_CANDIDATES[@]} -gt 0 ]]
@@ -227,7 +233,7 @@ try_resume_from_disk() {
     RESUME_HAS_CONFIG=0
     RESUME_FSTAB=""
     RESUME_PROBLEM=""
-    _RESUME_UNREADABLE=""
+    RESUME_UNREADABLE=""
 
     # Without them the scan sees no disks at all, and "nothing found" would be a lie
     local tool
@@ -244,8 +250,9 @@ try_resume_from_disk() {
     export RESUME_FOUND_PARTITION RESUME_FOUND_FSTYPE RESUME_HAS_CONFIG
 
     if [[ -z "${RESUME_FOUND_PARTITION}" ]]; then
-        if [[ -z "${RESUME_PROBLEM}" && -n "${_RESUME_UNREADABLE}" ]]; then
-            RESUME_PROBLEM="No interrupted installation was found, but these partitions could not be mounted: ${_RESUME_UNREADABLE}. If it is on one of them, check the filesystem first."
+        # "Nothing found" is an answer only about what could be looked into
+        if [[ -n "${RESUME_UNREADABLE}" ]]; then
+            RESUME_PROBLEM="${RESUME_PROBLEM:-No interrupted installation was found.} These partitions could not be mounted: ${RESUME_UNREADABLE}. If it is on one of them, check the filesystem first."
         fi
         if [[ -n "${RESUME_PROBLEM}" ]]; then return 3; fi
         ewarn "No previous installation data found on any partition"
@@ -381,9 +388,9 @@ rebase_on_found_partition() {
 # refresh_detected_oses — Look for the other systems again
 #
 # The recovered list names partitions of the first boot. Only when there was
-# one: after the auto scheme it is empty on purpose.
+# one: after the auto scheme it is empty on purpose. Without a config nobody knows.
 refresh_detected_oses() {
-    if [[ -n "${DETECTED_OSES_SERIALIZED:-}" ]]; then
+    if [[ -n "${DETECTED_OSES_SERIALIZED:-}" || "${RESUME_HAS_CONFIG:-1}" == "0" ]]; then
         WINDOWS_DETECTED=0
         # The ESP of the install stick is not one of this machine
         ensure_live_medium_detected
@@ -397,6 +404,29 @@ refresh_detected_oses() {
         if [[ -n "${LINUX_EFI_LOADERS:-}" ]]; then LINUX_DETECTED=1; fi
     fi
     deserialize_detected_oses
+    scheme_from_neighbours
+}
+
+# scheme_from_neighbours — Another system on the disk of the root means dual-boot
+#
+# The auto scheme erases the whole disk, so it cannot have been that one. Taken for
+# auto, the installation went on without os-prober and GRUB did not list the other
+# system. One on another disk says nothing about how this disk was divided.
+scheme_from_neighbours() {
+    [[ "${PARTITION_SCHEME:-auto}" == "auto" ]] && declare -p DETECTED_OSES >/dev/null 2>&1 || return 0
+    local part disk
+    disk=$(whole_disk_of "${ROOT_PARTITION:-}")
+    for part in "${!DETECTED_OSES[@]}"; do
+        # The half-installed system is not "another system"
+        if is_on_partition "${ROOT_PARTITION:-}" "${part}"; then continue; fi
+        if same_device "$(whole_disk_of "${part}")" "${disk}"; then
+            PARTITION_SCHEME="dual-boot"
+            ESP_REUSE="yes"
+            export PARTITION_SCHEME ESP_REUSE
+            return 0
+        fi
+    done
+    return 0
 }
 
 # --- The wizard opened by --resume (gentoo#25) ---
@@ -420,7 +450,7 @@ declare -gA _RESUME_REMEMBERED=()
 resume_remember() {
     local var
     _RESUME_REMEMBERED=()
-    for var in ESP_PARTITION ESP_REUSE SWAP_PARTITION PARTITION_SCHEME BTRFS_SUBVOLUMES; do
+    for var in ESP_PARTITION ESP_REUSE SWAP_TYPE SWAP_SIZE_MIB SWAP_PARTITION PARTITION_SCHEME BTRFS_SUBVOLUMES; do
         if [[ -n "${!var+x}" ]]; then _RESUME_REMEMBERED["${var}"]="${!var}"; fi
     done
 }
@@ -439,6 +469,15 @@ resume_recall() {
     done
 }
 
+# _swap_next_to_root — The swap partition on the disk being resumed
+# Returns 1 when there is none, or more than one and nobody can tell which.
+_swap_next_to_root() {
+    local found
+    found=$(lsblk -lnpo PATH,FSTYPE "$(resume_disk)" 2>/dev/null | awk '$2 == "swap" { print $1 }') || found=""
+    [[ -n "${found}" && "${found}" != *$'\n'* ]] || return 1
+    echo "${found}"
+}
+
 # _is_btrfs_subvolume — the root of every subvolume has inode 256
 _is_btrfs_subvolume() {
     [[ "$(command ls -di "$1" 2>/dev/null | awk '{ print $1 }')" == "256" ]]
@@ -446,24 +485,27 @@ _is_btrfs_subvolume() {
 
 # _btrfs_layout_on_disk — Subvolumes of partition $1 as "name:mount point:..."
 #
-# Mount points are known for what $2 (the answer given in the wizard) names, and
-# after that for the default layout. Code 2: there are others, and their names are printed instead —
+# Where they are mounted is known for those named in $2 (the answer given in the
+# wizard) and for the default layout. The names of the others follow, one per line:
 # left out without a word, their files would be missing from the finished system.
+# Our own interrupted installation, so with its journal replayed.
 _btrfs_layout_on_disk() {
-    local mp idx layout="" others="" dir known
-    local -a pairs
-    IFS=':' read -ra pairs <<< "${2:+$2:}${BTRFS_DEFAULT_SUBVOLUMES}"
+    local mp idx known layout="" dir
+    local -a pairs others=()
     mp=$(mktemp -d "${TMPDIR:-/tmp}/gentoo-resume.XXXXXX") || return 1
     if mount -o ro,subvolid=5 "$1" "${mp}" 2>/dev/null; then
-        for (( idx = 0; idx < ${#pairs[@]}; idx += 2 )); do
-            known=":${layout}:"
-            if [[ -d "${mp}/${pairs[idx]}" && "${known}" != *":${pairs[idx]}:"* ]]; then
-                layout+="${layout:+:}${pairs[idx]}:${pairs[idx + 1]:-/${pairs[idx]#@}}"
-            fi
+        # One after the other: an answer without its last mount point must not shift
+        # the pairs of the default layout
+        for known in "$2" "${BTRFS_DEFAULT_SUBVOLUMES}"; do
+            IFS=':' read -ra pairs <<< "${known}"
+            for (( idx = 0; idx < ${#pairs[@]}; idx += 2 )); do
+                if [[ -n "${pairs[idx]}" && -d "${mp}/${pairs[idx]}" && ":${layout}:" != *":${pairs[idx]}:"* ]]; then
+                    layout+="${layout:+:}${pairs[idx]}:${pairs[idx + 1]:-/${pairs[idx]#@}}"
+                fi
+            done
         done
         for dir in "${mp}"/* "${mp}"/.[!.]*; do
-            known=":${layout}:"
-            if [[ "${known}" != *":${dir##*/}:"* ]] && _is_btrfs_subvolume "${dir}"; then others+="${others:+ }${dir##*/}"; fi
+            if [[ ":${layout}:" != *":${dir##*/}:"* ]] && _is_btrfs_subvolume "${dir}"; then others+=("${dir##*/}"); fi
         done
         umount "${mp}" 2>/dev/null || umount -l "${mp}" 2>/dev/null || true
     else
@@ -473,40 +515,73 @@ _btrfs_layout_on_disk() {
     fi
     rmdir "${mp}" 2>/dev/null || true
     # Without @ the root is the top level, and what lies in it is its own business
-    if [[ -n "${others}" && ":${layout}" == *":@:"* ]]; then printf '%s' "${others}"; return 2; fi
-    printf '%s' "${layout}"
+    if [[ ":${layout}:" != *":@:"* ]]; then others=(); fi
+    printf '%s\n' "${layout}" "${others[@]}"
+}
+
+# _btrfs_parents_first — A layout in the order it can be mounted in
+# With /home/docs before /home, the second one would cover the first.
+_btrfs_parents_first() {
+    local idx
+    local -a pairs
+    IFS=':' read -ra pairs <<< "$1"
+    for (( idx = 0; idx < ${#pairs[@]}; idx += 2 )); do
+        printf '%s:%s\n' "${pairs[idx]}" "${pairs[idx + 1]:-}"
+    done | LC_ALL=C sort -t: -k2,2 | paste -sd: -
+}
+
+# _ask_subvolume_mount — Where does subvolume $1 belong? $2 — the layout so far
+# Prints nothing when it is not part of this installation. Returns 1 on Cancel.
+_ask_subvolume_mount() {
+    local where
+    while true; do
+        where=$(dialog_inputbox "Subvolume $1" \
+            "${RESUME_FOUND_PARTITION} has a subvolume '$1', and it is not known\nwhere it is mounted.\n\nEnter the mount point, for example /srv.\n\nEmpty = it is not part of this installation, leave it alone." "") || return 1
+        if [[ -z "${where}" ]]; then return 0; fi
+        if [[ "${where}" =~ ^/[A-Za-z0-9._/-]+$ && ":$2:" != *":${where}:"* ]]; then echo "${where}"; return 0; fi
+        dialog_msgbox "Not a Mount Point" \
+            "'${where}' is not a path like /srv, or another subvolume\nis mounted there." || true
+    done
 }
 
 # resume_keep_layout — What is on the disk decides, not what the wizard asked
-# Returns 1 when the filesystem screen has to be filled in once more.
 # The filesystem screens know nothing about an existing installation.
+# Returns 1 when the user wants to go back.
 resume_keep_layout() {
+    # "Swap partition" chosen in the wizard means the one that is there: nothing is
+    # partitioned any more, and without a name the system was left without swap. Next
+    # to another system it can be theirs, so there it takes a "yes".
+    if [[ "${SWAP_TYPE:-}" == "partition" && -z "${SWAP_PARTITION:-}" ]]; then
+        local swap
+        if swap=$(_swap_next_to_root) && { [[ "${PARTITION_SCHEME:-auto}" == "auto" ]] || \
+            dialog_yesno "Swap Partition" \
+                "${swap} is the only swap partition on $(resume_disk).\nAnother system on this disk may be using it.\n\nUse it for this one as well?" "defaultno"; }; then
+            SWAP_PARTITION="${swap}"
+        else
+            SWAP_PARTITION="" SWAP_TYPE="none" SWAP_SIZE_MIB=""
+            dialog_msgbox "No Swap Partition" \
+                "No partition will be created now, and there is none on\n$(resume_disk) to use for swap. The installation goes on without it;\nto have swap, go back and choose zram or a file." || true
+        fi
+        export SWAP_PARTITION SWAP_TYPE SWAP_SIZE_MIB
+    fi
+
     FILESYSTEM="${RESUME_FOUND_FSTYPE}"
     # The same driver mounts both, and the installer knows only this name
     if [[ "${FILESYSTEM}" == "ext3" ]]; then FILESYSTEM="ext4"; fi
-    # "Swap partition" chosen again in the wizard means the one that is there
-    if [[ "${SWAP_TYPE:-}" == "partition" && -z "${SWAP_PARTITION:-}" ]]; then
-        SWAP_PARTITION=$(lsblk -lnpo PATH,FSTYPE "$(resume_disk)" 2>/dev/null | awk '$2 == "swap" { print $1 }') || SWAP_PARTITION=""
-        if [[ -z "${SWAP_PARTITION}" || "${SWAP_PARTITION}" == *$'\n'* ]]; then
-            ewarn "No single swap partition on $(resume_disk) — going on without swap"
-            SWAP_PARTITION=""
-            SWAP_TYPE="none"
-        fi
-        export SWAP_PARTITION SWAP_TYPE
-    fi
     if [[ "${FILESYSTEM}" == "btrfs" ]]; then
-        local answer="${BTRFS_SUBVOLUMES:-}" layout rc=0
+        local answer="${BTRFS_SUBVOLUMES:-}" layout name where
+        local -a found
         resume_recall BTRFS_SUBVOLUMES
         if [[ -z "${BTRFS_SUBVOLUMES+x}" ]]; then
-            layout=$(_btrfs_layout_on_disk "${RESUME_FOUND_PARTITION}" "${answer}") || rc=$?
-            if [[ ${rc} -eq 2 ]]; then
-                BTRFS_SUBVOLUMES="${answer}"
-                dialog_msgbox "Unknown Subvolumes" \
-                    "It is not known where these subvolumes of ${RESUME_FOUND_PARTITION}\nare mounted:\n\n  ${layout}\n\nAdd them on the filesystem screen, as name:mount point." || true
-                return 1
-            fi
-            [[ ${rc} -eq 0 ]] || die "Cannot read the subvolumes of ${RESUME_FOUND_PARTITION}. Nothing was changed."
-            BTRFS_SUBVOLUMES="${layout}"
+            layout=$(_btrfs_layout_on_disk "${RESUME_FOUND_PARTITION}" "${answer}") || \
+                die "Cannot read the subvolumes of ${RESUME_FOUND_PARTITION}. Nothing was changed."
+            readarray -t found <<< "${layout}"
+            export BTRFS_SUBVOLUMES="${found[0]}"
+            for name in "${found[@]:1}"; do
+                where=$(_ask_subvolume_mount "${name}" "${BTRFS_SUBVOLUMES}") || return 1
+                if [[ -n "${where}" ]]; then BTRFS_SUBVOLUMES+=":${name}:${where}"; fi
+            done
+            BTRFS_SUBVOLUMES=$(_btrfs_parents_first "${BTRFS_SUBVOLUMES}")
         fi
     else
         unset BTRFS_SUBVOLUMES
