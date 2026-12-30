@@ -323,8 +323,9 @@ assert_eq "what was not frozen is not thawed" "sync|-f TARGET" "$(_settle xfs NO
 assert_eq "a dry run freezes nothing" "" "$(_settle xfs DRY_RUN=1)"
 assert_eq "nor does a target that is not mounted" "sync" "$(_settle xfs NOT_MOUNTED=1)"
 assert_eq "a live system without findmnt: what the config says" "sync|-f TARGET|-u TARGET" "$(_settle "" 'FILESYSTEM=xfs; findmnt() { return 127; }')"
+assert_eq "in the chroot the target is /" "sync|-f /|-u /" "$(_settle xfs '_IN_CHROOT=1 CHECKPOINT_DIR="${CHECKPOINT_DIR_SUFFIX}"')"
 unset -f fsfreeze sync mountpoint
-assert_eq "…right after the disks phase" "1" "$(grep -A1 '^    checkpoint_set "${phase_name}"$' "${SCRIPT_DIR}/tui/progress.sh" | grep -c 'if \[\[ "${phase_name}" == "disks" \]\]; then checkpoint_settle; fi')"
+assert_eq "…after every checkpoint: the directory with them has just changed" "1" "$(sed -n '/^checkpoint_set()/,/^}/p' "${LIB_DIR}/utils.sh" | tail -4 | grep -c '^    checkpoint_settle$')"
 
 echo "=== Ctrl+C while a partition of somebody else is looked at ==="
 # In a subshell, as most looks are. The partition must not stay read-only.
