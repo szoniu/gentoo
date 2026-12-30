@@ -312,7 +312,9 @@ system_create_users() {
 _setup_openrc_trim() {
     local job="${1:-}/etc/cron.weekly/fstrim"
     if compgen -G "${1:-}/var/db/pkg/sys-process/[bdf]cron-[0-9]*" >/dev/null; then
-        { crontab -l 2>/dev/null | grep -v fstrim || true; echo "0 3 * * 0 fstrim --all --quiet-unsupported"; } | crontab - || \
+        # With the full path: cron has no sbin in its own
+        { crontab -l 2>/dev/null | grep -vF 'fstrim --all --quiet-unsupported' || true
+          echo "0 3 * * 0 $(command -v fstrim || echo /sbin/fstrim) --all --quiet-unsupported"; } | crontab - || \
             ewarn "Add a weekly 'fstrim --all' to your cron, it could not be done here"
         return 0
     fi

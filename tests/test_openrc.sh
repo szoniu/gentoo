@@ -22,10 +22,10 @@ assert_eq "the job can be run" "yes" "$([[ -x "${T}/etc/cron.weekly/fstrim" ]] &
 mkdir -p "${T}/bin"; printf '#!/bin/sh\necho "fstrim $*"\n' > "${T}/bin/fstrim"; chmod +x "${T}/bin/fstrim"
 assert_eq "…and trims what is mounted" "fstrim --all --quiet-unsupported" "$(sed "s|^PATH=|PATH=${T}/bin:|" "${T}/etc/cron.weekly/fstrim" | sh)"
 mkdir -p "${T}/other/var/db/pkg/sys-process/fcron-3.4.0"; : > "${T}/calls"
-crontab() { if [[ "$1" == "-l" ]]; then echo "5 5 * * * backup"; echo "0 3 * * 0 fstrim --all --quiet-unsupported"; else cat > "${T}/crontab"; fi; }
+crontab() { if [[ "$1" == "-l" ]]; then echo "5 5 * * * fstrim-report"; echo "0 3 * * 0 /sbin/fstrim --all --quiet-unsupported"; else cat > "${T}/crontab"; fi; }
 _setup_openrc_trim "${T}/other" >/dev/null 2>&1
 assert_eq "another cron: nothing is installed over it" "" "$(cat "${T}/calls")"
-assert_eq "…it gets the line, once, next to what is there" "5 5 * * * backup|0 3 * * 0 fstrim --all --quiet-unsupported" "$(paste -sd'|' "${T}/crontab")"
+assert_eq "…it gets the line, once, next to what is there" "5 5 * * * fstrim-report|0 3 * * 0 PATH/fstrim --all --quiet-unsupported" "$(sed 's| /[a-z/]*/fstrim | PATH/fstrim |' "${T}/crontab" | paste -sd'|' -)"
 unset -f crontab
 # system_finalize itself, up to the first thing after the TRIM
 : > "${T}/calls"
