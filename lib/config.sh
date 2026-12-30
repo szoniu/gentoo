@@ -126,7 +126,7 @@ config_can_be_loaded() {
 config_is_ours() {
     local mode owner asked="${SUDO_UID:-}"
     [[ -f "$1" && ! -L "$1" ]] || return 1
-    read -r mode _ owner _ <<< "$(command ls -ldn "$1" 2>/dev/null)" || return 1
+    read -r mode _ owner _ <<< "$(command ls -ldn -- "$1" 2>/dev/null)" || return 1
     if [[ "${mode:5:1}" == "w" || "${mode:8:1}" == "w" ]]; then return 1; fi     # others can write to it
     if [[ -z "${asked}" && -n "${DOAS_USER:-}" ]]; then asked=$(id -u "${DOAS_USER}" 2>/dev/null) || asked=""; fi
     if [[ "${owner}" == "0" || "${owner}" == "${EUID}" ]]; then return 0; fi
