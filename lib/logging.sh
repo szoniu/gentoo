@@ -55,9 +55,6 @@ eerror() {
 
 # die — print error and exit
 die() {
-    # During the phases stderr goes to the log (fd 4 is the terminal). The reason
-    # for stopping has to be on the screen, not only "see the log file".
-    if { true >&4; } 2>/dev/null; then exec 2>&4; fi
     eerror "$@"
     exit 1
 }

@@ -24,7 +24,7 @@ readonly STAGE3_LATEST_URL="${STAGE3_BASE_URL}/latest-stage3-amd64-desktop-syste
 readonly STAGE3_LATEST_OPENRC_URL="${STAGE3_BASE_URL}/latest-stage3-amd64-desktop-openrc.txt"
 
 # The key stage3 is signed with, by its fingerprint: it does not matter where it comes from
-: "${GENTOO_GPG_KEY:=13EBBDBEDE7A12775DFDB1BABB572E0E2D182910}"
+readonly GENTOO_GPG_KEY="13EBBDBEDE7A12775DFDB1BABB572E0E2D182910"
 readonly GENTOO_KEYS_URL="https://qa-reports.gentoo.org/output/service-keys.gpg"
 
 # Partition sizes (MiB)

@@ -73,23 +73,24 @@ _fresh() {
     echo stage3 > "${FILE}"; _digests ours "${GOOD}"; cp "${T}/ours.key" "${T}/keyserver"
 }
 
-# _verify — faza tak, jak ją woła instalator: stderr w logu, ekran pod fd 4.
-# Wypisuje "accepted" albo "refused"; ekran zostaje w ${T}/screen, log w ${T}/log
+# _verify — faza tak, jak ją woła instalator. Wypisuje "accepted" albo "refused"; ekran zostaje
+# w ${T}/screen, log w ${T}/log. KEY: odcisk zamiast tego, który jest w constants.sh na stałe
 _verify() {
     local rc
     # Nie w warunku: tam bash wyłącza set -e, a instalator na nim polega
     set +e
     ( set -euo pipefail; shopt -s inherit_errexit
       export _GENTOO_INSTALLER=1 LIB_DIR="${SCRIPT_DIR}/lib" DATA_DIR="${SCRIPT_DIR}/data" LOG_FILE="${T}/log" SKIPPED_LOG="${T}/skipped" \
-          CHECKPOINT_DIR="${T}/points" MOUNTPOINT="${T}/mnt" TMPDIR="${T}/tmp" GNUPGHOME="${T}/root" GENTOO_GPG_KEY="${KEY:-${OURS}}" \
+          CHECKPOINT_DIR="${T}/points" MOUNTPOINT="${T}/mnt" TMPDIR="${T}/tmp" GNUPGHOME="${T}/root" \
           NON_INTERACTIVE="${NON_INTERACTIVE:-1}" DRY_RUN="${DRY_RUN:-0}" DIALOG_CMD=true PATH="${T}/bin:${PATH}"
       : > "${T}/log"
-      for m in constants logging utils stage3; do source "${LIB_DIR}/${m}.sh"; done
+      source <(sed "s/^readonly GENTOO_GPG_KEY=.*/readonly GENTOO_GPG_KEY=${KEY:-${OURS}}/" "${LIB_DIR}/constants.sh")
+      for m in logging utils stage3; do source "${LIB_DIR}/${m}.sh"; done
+      eval "${FIRST:-}"
       dialog_menu() { printf '%s\n' "$@" >> "${T}/menu"; if [[ -n "${ANSWER:-}" ]]; then eval "${ANSWER}"; else echo abort; fi; }
-      exec 4>"${T}/screen" 2>>"${T}/log"
       stage3_verify
       checkpoint_set stage3_verify
-    ) >/dev/null 2>&1
+    ) >"${T}/screen" 2>&1
     rc=$?
     set -e
     if [[ ${rc} -eq 0 ]]; then echo accepted; else echo refused; fi
@@ -113,7 +114,7 @@ _refused() {
     assert_eq "$1" "refused" "$(_verify)"
     assert_eq "…nie mówi, że suma się zgadza" "nie" "$(_verified)"
     assert_eq "…niczego nie zostawia do rozpakowania" "" "$(_left)"
-    assert_eq "…powód jest na ekranie, nie tylko w logu" "tak" "$(if grep -q "$2" "${T}/screen"; then echo tak; else echo nie; fi)"
+    assert_eq "…powód jest na ekranie" "tak" "$(if grep -q "$2" "${T}/screen"; then echo tak; else echo nie; fi)"
 }
 _fresh; echo podrobiony > "${FILE}"
 _refused "podpis dobry, suma inna" "does not match"
@@ -133,6 +134,15 @@ _fresh; echo podrobiony > "${FILE}"; _digests other "${FAKE}"; cat "${FILE}.DIGE
 cp "${T}/bundle.key" "${T}/keyserver"
 _refused "dwa podpisane teksty, nasz jest drugi" "not signed"
 
+_fresh; echo podrobiony > "${FILE}"; _digests old "${FAKE}" 20200601T000000; cat "${FILE}.DIGESTS" > "${T}/d"; _digests ours "${GOOD}"; cat "${FILE}.DIGESTS" >> "${T}/d"; mv "${T}/d" "${FILE}.DIGESTS"
+cat "${T}/old.key" "${T}/ours.key" > "${T}/keyserver"
+_refused "to samo, pierwszy kluczem, który stracił ważność" "not signed"
+
+_fresh; echo podrobiony > "${FILE}"
+{ printf '# SHA512 HASH\n%s  %s\n' "${FAKE}" "${NAME}" | "${REAL_GPG}" --batch --store 2>/dev/null
+  echo x | "${REAL_GPG}" --homedir "${T}/klucze" --batch --quiet -u ours@example.org -s 2>/dev/null; } > "${FILE}.DIGESTS"
+_refused "niepodpisany pakiet OpenPGP przed naszym" "not signed"
+
 _fresh; echo podrobiony > "${FILE}"; sed -i "s/${GOOD}/${FAKE}/" "${FILE}.DIGESTS"
 _refused "suma zmieniona po podpisaniu" "not signed"
 
@@ -140,15 +150,35 @@ _fresh; echo podrobiony > "${FILE}"; printf '# SHA512 HASH\n%s  %s\n' "${FAKE}" 
 _refused "bez podpisu" "not signed"
 
 _fresh; rm "${FILE}.DIGESTS"
-_refused "pliku z sumami nie ma" "not signed"
-
-_fresh; _digests old "${GOOD}" 20200601T000000; cp "${T}/old.key" "${T}/keyserver"
-KEY="${OLD}" _refused "klucz stracił ważność" "not signed"
+_refused "pliku z sumami nie ma" "is missing"
 
 echo "=== Podpis bez sumy tego pliku ==="
 _fresh; printf '# BLAKE2B HASH\n%s  %s\n# SHA512 HASH\n%s  %s.CONTENTS.gz\n' "${GOOD}" "${NAME}" "${GOOD}" "${NAME}" |
     "${REAL_GPG}" --homedir "${T}/klucze" --batch --quiet --yes -u ours@example.org --clearsign -o "${FILE}.DIGESTS" 2>/dev/null
 _refused "jest tylko BLAKE2B i suma listy plików" "no SHA512"
+
+echo "=== Podpisu nie da się sprawdzić: to nie jest zły plik ==="
+# _kept <opis> <powód> — zatrzymanie, ale 900 MB zostaje i --resume sprawdza je jeszcze raz
+_kept() {
+    assert_eq "$1" "refused" "$(_verify)"
+    assert_eq "…plik zostaje" "xz DIGESTS " "$(_left)"
+    assert_eq "…powód jest na ekranie" "tak" "$(if grep -q "$2" "${T}/screen"; then echo tak; else echo nie; fi)"
+    assert_eq "…katalog z kluczem posprzątany" "" "$(find "${T}/tmp" -mindepth 1)"
+}
+_fresh; _digests old "${GOOD}" 20200601T000000; cp "${T}/old.key" "${T}/keyserver"
+KEY="${OLD}" _kept "według zegara klucz stracił ważność" "clock"
+# Zegar cofnięty przed datę klucza: gpg mówi wtedy, że klucza nie ma
+_fresh; printf '#!/usr/bin/env bash\nexec "%s.now" --faked-system-time 20150101T000000 "$@"\n' "${T}/bin/gpg" > "${T}/late"
+mv "${T}/bin/gpg" "${T}/bin/gpg.now"; mv "${T}/late" "${T}/bin/gpg"; chmod +x "${T}/bin/gpg"
+_kept "zegar pokazuje 2015 rok" "clock"
+mv "${T}/bin/gpg.now" "${T}/bin/gpg"
+_fresh
+FIRST='_stage3_gpg() { local a=("$@") i; for i in "${!a[@]}"; do if [[ "${a[i]}" == --output ]]; then a[i+1]=/proc/nie/ma; fi; done; gpg --homedir "${_STAGE3_KEYRING}" --batch --no-tty --trust-model always "${a[@]}"; }' \
+    _kept "gpg nie ma gdzie pisać" "gpg could not"
+_fresh; cp "${T}/old.key" "${T}/keyserver"; "${REAL_GPG}" --homedir "${T}/klucze" --batch --quiet --export old@example.org ours@example.org > "${T}/https"
+_digests old "${GOOD}" 20200601T000000
+KEY="${OLD}" _verify >/dev/null
+assert_eq "serwer kluczy ma starą kopię klucza: pytana jest też lista po HTTPS" "1" "$(grep -c '^wget' "${T}/calls" || true)"
 
 echo "=== Klucza nie da się pobrać ==="
 _fresh; rm "${T}/keyserver"
@@ -176,12 +206,31 @@ _fresh; rm -rf "${T:?}/tmp"; mkdir "${T}/tmp"
 assert_eq "Ctrl-C przy pobieraniu klucza: katalog znika" "" "$(find "${T}/tmp" -mindepth 1)"
 
 echo "=== Wznowienie po odmowie ==="
-_fresh; echo podrobiony > "${FILE}"; touch "${T}/points/stage3_download"; _verify >/dev/null
+_fresh; echo podrobiony > "${FILE}"; touch "${T}/points/stage3_download" "${T}/mnt/stage3-amd64-desktop-systemd-20261224T000000Z.tar.xz.DIGESTS"; _verify >/dev/null
 assert_eq "faza nie jest uznana za zrobioną" "stage3_download" "$(command ls "${T}/points")"
 assert_eq "…a pobranie idzie od nowa" "again" "$(
     export _GENTOO_INSTALLER=1 LIB_DIR="${SCRIPT_DIR}/lib" LOG_FILE=/dev/null CHECKPOINT_DIR="${T}/points" MOUNTPOINT="${T}/mnt"
     for m in constants logging utils; do source "${LIB_DIR}/${m}.sh"; done
     if checkpoint_validate stage3_download; then echo "not again"; else echo again; fi )"
+
+# Punkt stage3_verify nie mówi, o który plik chodziło: starszy, niesprawdzony, byłby rozpakowany
+_fresh; mv "${FILE}" "${T}/mnt/stage3-amd64-desktop-systemd-20261224T000000Z.tar.xz"
+assert_eq "po starszym, przerwanym pobraniu zostaje tylko nowy plik" "${NAME} ${NAME}.DIGESTS" "$(
+    export _GENTOO_INSTALLER=1 LIB_DIR="${SCRIPT_DIR}/lib" LOG_FILE=/dev/null MOUNTPOINT="${T}/mnt" DRY_RUN=0 NON_INTERACTIVE=1 PATH="${T}/bin:${PATH}"
+    for m in constants logging utils stage3; do source "${LIB_DIR}/${m}.sh"; done; touch "${T}/https"
+    stage3_get_url() { echo "https://e.org/${NAME}"; }; stage3_download >/dev/null 2>&1; cd "${T}/mnt"; echo stage3-* )"
+# _menu <czego wget nie odda> — pozycje menu po nieudanym pobraniu
+_menu() {
+    _fresh; touch "${T}/https"
+    ( export _GENTOO_INSTALLER=1 LIB_DIR="${SCRIPT_DIR}/lib" LOG_FILE=/dev/null MOUNTPOINT="${T}/mnt" DRY_RUN=0 NON_INTERACTIVE=0 DIALOG_CMD=true PATH="${T}/bin:${PATH}"
+      for m in constants logging utils stage3; do source "${LIB_DIR}/${m}.sh"; done
+      eval "wget() { [[ \"\${*: -1}\" != *$1 ]] || return 4; command wget \"\$@\"; }"
+      dialog_menu() { printf '%s\n' "$@" >> "${T}/menu"; echo abort; }
+      stage3_get_url() { echo "https://e.org/${NAME}"; }; stage3_download ) >/dev/null 2>&1 || true
+    grep -xE 'retry|shell|continue|log|abort' "${T}/menu" | paste -sd' '
+}
+assert_eq "nieudanego pobrania pliku nie da się pominąć" "retry shell log abort" "$(_menu .tar.xz)"
+assert_eq "…ani pobrania jego sum" "retry shell log abort" "$(_menu .DIGESTS)"
 
 echo "=== Próba na sucho ==="
 _fresh; rm "${T}/keyserver" "${FILE}" "${FILE}.DIGESTS"
