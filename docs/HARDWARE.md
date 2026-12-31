@@ -212,7 +212,7 @@ Jeśli `shimx64.efi` nie znaleziony — sprawdza czy `sys-boot/shim` zainstalowa
 
 Noctalia Shell to shell do **Wayland compositorów** (Niri/Hyprland/Sway), NIE do KDE Plasma. Instalowanie go obok KDE nie szkodzi, ale nie będzie działać bez osobnego compositora. GURU overlay wymaga `dev-vcs/git` do synca.
 
-- **noctalia-qs** (`gui-apps/noctalia-qs`) jest ściągany automatycznie jako RDEPEND noctalia-shell (od v4.6 zastąpił quickshell)
+- Od wersji 5 to osobny program `gui-apps/noctalia` (GURU, `~amd64`), a nie konfiguracja quickshella. Dawne nazwy `noctalia-shell` i `noctalia-qs` nie istnieją. Kompozytor uruchamia `noctalia`, skróty wołają `noctalia msg …` (lista: `docs/user/ipc` w źródłach Noctalii). Historia schowka i światło nocne są wbudowane.
 - **Compositor NIE jest zależnością** — trzeba go zainstalować osobno
 - Instalator pyta o wybór compositora (Hyprland/Niri/Sway) gdy użytkownik zaznaczy Noctalia
 - Zmienna `NOCTALIA_COMPOSITOR` przechowuje wybór (hyprland/niri/sway)

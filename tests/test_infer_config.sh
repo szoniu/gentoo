@@ -339,7 +339,11 @@ sync-type = git
 sync-uri = https://github.com/gentoo-mirror/guru.git
 GURU
 
-echo 'gui-apps/noctalia-shell ~amd64' > "${local_root}/etc/portage/package.accept_keywords/noctalia"
+# What the installer itself writes, not a line made up here
+( source "${LIB_DIR}/portage.sh"
+  eval "$(declare -f install_noctalia_shell | sed "s|/etc/portage|${local_root}/etc/portage|g")"
+  _install_noctalia_compositor() { :; }; _configure_noctalia_autostart() { :; }; try() { :; }
+  ENABLE_NOCTALIA=yes NOCTALIA_COMPOSITOR=niri install_noctalia_shell ) >/dev/null 2>&1
 
 rc=0
 infer_config_from_partition "/dev/sda2" "ext4" || rc=$?
@@ -347,6 +351,7 @@ infer_config_from_partition "/dev/sda2" "ext4" || rc=$?
 assert_eq "Return code 0" "0" "${rc}"
 assert_eq "ENABLE_GURU" "yes" "${ENABLE_GURU:-}"
 assert_eq "ENABLE_NOCTALIA" "yes" "${ENABLE_NOCTALIA:-}"
+assert_eq "NOCTALIA_COMPOSITOR" "niri" "${NOCTALIA_COMPOSITOR:-}"
 
 rm -rf "${ROOTS}"
 
