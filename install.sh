@@ -135,6 +135,7 @@ cleanup() {
 
     restore_terminal
     remove_bundled_gum || true
+    stage3_drop_keyring || true
     # Flush accumulated terminal responses so they don't spill into the shell
     dd if=/dev/tty of=/dev/null bs=4096 count=100 iflag=nonblock 2>/dev/null || true
 
