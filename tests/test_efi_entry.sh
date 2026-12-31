@@ -99,7 +99,9 @@ assert_eq "sys-boot/shim 15.8 and 16.1" "/usr/share/shim/BOOTX64.EFI" \
     "$(_shim_at /usr/share/shim/BOOTIA32.EFI /usr/share/shim/mmia32.efi /usr/share/shim/BOOTX64.EFI /usr/share/shim/mmx64.efi)"
 assert_eq "a package that keeps its own name" "/usr/lib/shim/15.8/shimx64.efi" "$(_shim_at /usr/lib/shim/15.8/shimx64.efi)"
 assert_eq "a link is good as well" "/usr/share/shim/shimx64.efi" \
-    "$(export SYS_ROOT="${T}/pkg"; rm -rf "${SYS_ROOT}"; mkdir -p "${SYS_ROOT}/usr/share/shim"; ln -s shim.efi "${SYS_ROOT}/usr/share/shim/shimx64.efi"; f=$(_find_shim); echo "${f#"${SYS_ROOT}"}")"
+    "$(export SYS_ROOT="${T}/pkg"; rm -rf "${SYS_ROOT}"; mkdir -p "${SYS_ROOT}/usr/share/shim"; echo x > "${SYS_ROOT}/usr/share/shim/shim.efi"; ln -s shim.efi "${SYS_ROOT}/usr/share/shim/shimx64.efi"; f=$(_find_shim); echo "${f#"${SYS_ROOT}"}")"
+assert_eq "…one that leads nowhere is not: copying it would end the phase" "" \
+    "$(export SYS_ROOT="${T}/pkg2"; mkdir -p "${SYS_ROOT}/usr/share/shim"; ln -s gone.efi "${SYS_ROOT}/usr/share/shim/shimx64.efi"; _find_shim)"
 assert_eq "for 32 bits only: that is not it" "" "$(_shim_at /usr/share/shim/BOOTIA32.EFI)"
 assert_eq "no package" "" "$(_shim_at)"
 # _sbat <the file that came with GRUB> — what the GRUB made for shim says about itself

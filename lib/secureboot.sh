@@ -219,7 +219,7 @@ _find_shim() {
     local dir found
     for dir in /usr/share/shim /usr/lib/shim /usr/lib64/shim /usr/share/shim-signed /usr/lib/shim-signed; do
         [[ -d "${SYS_ROOT:-}${dir}" ]] || continue
-        found=$(find "${SYS_ROOT:-}${dir}" \( -iname 'shimx64.efi' -o -iname 'bootx64.efi' \) 2>/dev/null | LC_ALL=C sort) || true
+        found=$(find -L "${SYS_ROOT:-}${dir}" -type f \( -iname 'shimx64.efi' -o -iname 'bootx64.efi' \) 2>/dev/null | LC_ALL=C sort) || true
         if [[ -n "${found}" ]]; then echo "${found%%$'\n'*}"; return 0; fi
     done
 }
