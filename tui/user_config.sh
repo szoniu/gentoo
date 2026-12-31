@@ -3,6 +3,9 @@
 source "${LIB_DIR}/protection.sh"
 
 screen_user_config() {
+    # Here, not where it is chosen: a preset goes past that screen
+    _use_keymap_now
+
     # Root password
     local root_pass1 root_pass2
     while true; do

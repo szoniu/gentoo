@@ -836,8 +836,14 @@ _xkb_keyboard() {
         sg|sg-*|de_CH*)        XKB_LAYOUT=ch ;;
         fr_CH*)                XKB_LAYOUT=ch XKB_VARIANT=fr ;;
         fr-bepo*)              XKB_LAYOUT=fr XKB_VARIANT=bepo ;;
-        cz-lat2*|cz-qwerty)    XKB_LAYOUT=cz XKB_VARIANT=qwerty ;;
-        sk-qwerty)             XKB_LAYOUT=sk XKB_VARIANT=qwerty ;;
+        cz-qwerty)             XKB_LAYOUT=cz XKB_VARIANT=qwerty ;;
+        # These start as American, and a key makes them Czech, Slovak or Lithuanian
+        cz-lat2*|cz-cp1250)    XKB_LAYOUT=us,cz ;;
+        sk-qwerty|sk-prog-qwerty) XKB_LAYOUT=us,sk ;;
+        lt|lt.l4)              XKB_LAYOUT=lt XKB_VARIANT=us ;;
+        # No layout has the letters and digits where these have them
+        sk-*qwertz|trf-*)      XKB_LAYOUT=us; return 1 ;;
+        de-*nodeadkeys)        XKB_LAYOUT=de XKB_VARIANT=nodeadkeys ;;
         hu101)                 XKB_LAYOUT=hu XKB_VARIANT=qwerty ;;
         croat)                 XKB_LAYOUT=hr ;;
         slovene)               XKB_LAYOUT=si ;;
@@ -854,17 +860,21 @@ _xkb_keyboard() {
     esac
     # No Latin letters on it: a password could not be typed. That one first, Alt+Shift switches
     case "${XKB_LAYOUT}:${XKB_VARIANT}" in
-        ru:|ua:|by:|bg:|gr:|mk:|il:|rs:) XKB_LAYOUT="us,${XKB_LAYOUT}" XKB_OPTIONS="grp:alt_shift_toggle" ;;
+        ru:|ua:|by:|bg:|gr:|mk:|il:|rs:) XKB_LAYOUT="us,${XKB_LAYOUT}" ;;
     esac
+    if [[ "${XKB_LAYOUT}" == us,* ]]; then XKB_OPTIONS="grp:alt_shift_toggle"; fi
 }
 
-# _use_keymap_now — The passwords are typed a few screens on, with the keyboard they will
-# be typed with later. Otherwise "y" and "z" change places on a German one, and nobody
-# gets in. Only the console itself: over SSH and in a window the characters come ready.
+# _use_keymap_now — The passwords are typed next, with the keyboard they will be typed
+# with later. Otherwise "y" and "z" change places on a German one, and nobody gets in.
+# Only the console itself: over SSH and in a window the characters come ready.
 _use_keymap_now() {
-    if [[ "${DRY_RUN:-0}" == "1" || ! "$(tty)" =~ ^/dev/tty[0-9]+$ ]] || ! _xkb_keyboard; then return 0; fi
-    if loadkeys "${KEYMAP}" &>/dev/null; then return 0; fi
-    dialog_msgbox "Keyboard" "This console could not be switched to '${KEYMAP}'. If the name is right, the installed system will use it, so type passwords with letters and digits that are in the same place on both keyboards." || true
+    local map="${KEYMAP:-us}"
+    if [[ "${DRY_RUN:-0}" == "1" || ! "$(tty)" =~ ^/dev/tty[0-9]+$ ]]; then return 0; fi
+    # The login screen will have the American one, so the password is typed with that
+    if ! _xkb_keyboard && [[ "${DESKTOP_TYPE:-none}" != "none" ]]; then map=us; fi
+    if loadkeys "${map}" &>/dev/null; then return 0; fi
+    dialog_msgbox "Keyboard" "This console could not be switched to '${map}'. If the name is right, the installed system will use it, so type passwords with letters and digits that are in the same place on both keyboards." || true
 }
 
 # _infer_from_timezone — Read timezone
