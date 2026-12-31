@@ -681,7 +681,7 @@ run_post_install() {
 preflight_checks() {
     einfo "Running preflight checks..."
 
-    check_dependencies
+    check_dependencies || die "This live medium lacks programs the installation needs. Nothing was changed. Install them and start again."
 
     if [[ "${DRY_RUN}" != "1" ]]; then
         is_root || die "Must run as root"

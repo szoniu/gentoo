@@ -281,24 +281,80 @@ assert_eq "…a pobranie idzie od nowa" "again" "$(
     for m in constants logging utils; do source "${LIB_DIR}/${m}.sh"; done
     if checkpoint_validate stage3_download; then echo "not again"; else echo again; fi )"
 
-# Punkt stage3_verify nie mówi, o który plik chodziło: starszy, niesprawdzony, byłby rozpakowany
-_fresh; mv "${FILE}" "${T}/mnt/stage3-amd64-desktop-systemd-20261224T000000Z.tar.xz"
-assert_eq "po starszym, przerwanym pobraniu zostaje tylko nowy plik" "${NAME} ${NAME}.DIGESTS" "$(
-    export _GENTOO_INSTALLER=1 LIB_DIR="${SCRIPT_DIR}/lib" LOG_FILE=/dev/null MOUNTPOINT="${T}/mnt" DRY_RUN=0 NON_INTERACTIVE=1 PATH="${T}/bin:${PATH}"
-    for m in constants logging utils stage3; do source "${LIB_DIR}/${m}.sh"; done; touch "${T}/https"
-    stage3_get_url() { echo "https://e.org/${NAME}"; }; stage3_download >/dev/null 2>&1; cd "${T}/mnt"; echo stage3-* )"
-# _menu <czego wget nie odda> — pozycje menu po nieudanym pobraniu
-_menu() {
-    _fresh; touch "${T}/https"
-    ( export _GENTOO_INSTALLER=1 LIB_DIR="${SCRIPT_DIR}/lib" LOG_FILE=/dev/null MOUNTPOINT="${T}/mnt" DRY_RUN=0 NON_INTERACTIVE=0 DIALOG_CMD=true PATH="${T}/bin:${PATH}"
-      for m in constants logging utils stage3; do source "${LIB_DIR}/${m}.sh"; done
-      eval "wget() { [[ \"\${*: -1}\" != *$1 ]] || return 4; command wget \"\$@\"; }"
-      dialog_menu() { printf '%s\n' "$@" >> "${T}/menu"; echo abort; }
-      stage3_get_url() { echo "https://e.org/${NAME}"; }; stage3_download ) >/dev/null 2>&1 || true
-    grep -xE 'retry|shell|continue|log|abort' "${T}/menu" | paste -sd' '
+echo "=== Skąd jest stage3 (gentoo#14) ==="
+LISTA=latest-stage3-amd64-desktop-openrc.txt
+SCIEZKA="20261231T001550Z/${NAME}"
+# Serwery są katalogami: ${T}/net/<nazwa>/releases/amd64/autobuilds. Czego w nich nie ma, tego
+# serwer nie oddaje. wget albo curl, zależnie od tego, co jest na nośniku.
+cat > "${T}/bin/fetch" <<STUB
+#!/usr/bin/env bash
+echo "\${0##*/} \$*" >> "${T}/calls"
+for a in "\$@"; do case "\$a" in http*) url="\$a" ;; esac; done
+while [[ \$# -gt 0 ]]; do case "\$1" in -O|-o) out="\$2" ;; esac; shift; done
+f="${T}/net/\${url#*://}"; if [[ "\$url" == *service-keys* ]]; then f="${T}/https"; fi
+[[ -e "\$f" ]] || exit 8
+cp "\$f" "\$out"
+STUB
+chmod +x "${T}/bin/fetch"; cp "${T}/bin/fetch" "${T}/bin/wget"
+# _serve <serwer> <ile dni ma lista> [klucz] — wystawia listę, plik i sumy. Stara lista ma też stary plik
+_serve() {
+    local d="${T}/net/$1/releases/amd64/autobuilds" SCIEZKA="${SCIEZKA}"
+    if [[ "$2" -gt 60 || -n "${3:-}" ]]; then SCIEZKA="${SCIEZKA//20261231/20251124}"; fi
+    mkdir -p "${d}/${SCIEZKA%/*}"
+    printf '# Latest as of ...\n# ts=%s\n%s 910851796\n' "$(( $(date +%s) - $2 * 86400 ))" "${SCIEZKA}" |
+        "${REAL_GPG}" --homedir "${T}/klucze" --batch --quiet --yes -u "${3:-ours}@example.org" --clearsign -o "${d}/${LISTA}" 2>/dev/null
+    echo "stage3 z $1" > "${d}/${SCIEZKA}"; echo "sumy z $1" > "${d}/${SCIEZKA}.DIGESTS"
 }
-assert_eq "nieudanego pobrania pliku nie da się pominąć" "retry shell log abort" "$(_menu .tar.xz)"
-assert_eq "…ani pobrania jego sum" "retry shell log abort" "$(_menu .DIGESTS)"
+# _get [MIRROR_URL] — faza pobierania; wypisuje kod i skąd jest plik
+_get() {
+    set +e
+    ( set -euo pipefail; shopt -s inherit_errexit
+      export _GENTOO_INSTALLER=1 LIB_DIR="${SCRIPT_DIR}/lib" DATA_DIR="${SCRIPT_DIR}/data" LOG_FILE="${T}/log" SKIPPED_LOG="${T}/skipped" MOUNTPOINT="${T}/mnt" \
+          TMPDIR="${T}/tmp" GNUPGHOME="${T}/root" NON_INTERACTIVE="${NON_INTERACTIVE:-1}" DRY_RUN=0 DIALOG_CMD=true INIT_SYSTEM=openrc MIRROR_URL="${1:-}" PATH="${T}/bin:${PATH}"
+      : > "${T}/log"
+      source <(sed "s/^readonly GENTOO_GPG_KEY=.*/readonly GENTOO_GPG_KEY=${OURS}/" "${LIB_DIR}/constants.sh")
+      for m in logging utils stage3; do source "${LIB_DIR}/${m}.sh"; done
+      trap stage3_drop_keyring EXIT; eval "${FIRST:-}"
+      dialog_menu() { printf '%s\n' "$@" >> "${T}/menu"; echo abort; }
+      stage3_download; eval "${THEN:-}"
+    ) >"${T}/screen" 2>&1
+    local rc=$?; set -e
+    echo "${rc} $(cat "${T}/mnt/${NAME}" 2>/dev/null || true)|$(cat "${T}/mnt/${NAME}.DIGESTS" 2>/dev/null || true)"
+}
+_net() { _fresh; rm -rf "${T:?}/net" "${T:?}/mnt"; mkdir -p "${T}/mnt"; }
+D=distfiles.gentoo.org; M=lustro.example.org/gentoo
+_net; _serve "${D}" 1; _serve "${M}" 1
+assert_eq "z serwera wybranego w kreatorze" "0 stage3 z ${M}|sumy z ${M}" "$(_get "https://${M}")"
+assert_eq "…a distfiles nie jest pytane" "0" "$(grep -c "${D}" "${T}/calls" || true)"
+assert_eq "…także z ukośnikiem na końcu" "0 stage3 z ${M}|sumy z ${M}" "$(_get "https://${M}/")"
+assert_eq "…a adres jest bez podwójnego" "0" "$(grep -c 'gentoo//' "${T}/calls" || true)"
+assert_eq "bez wyboru: distfiles" "0 stage3 z ${D}|sumy z ${D}" "$(_get "")"
+_net; _serve "${D}" 1
+assert_eq "wybrany serwer nie odpowiada: distfiles, bez pytania" "0 stage3 z ${D}|sumy z ${D}" "$(_get "https://${M}")"
+_net; _serve "${D}" 1; _serve "${M}" 1; rm "${T}/net/${M}/releases/amd64/autobuilds/${SCIEZKA}"
+assert_eq "ma listę, a pliku jeszcze nie: plik z distfiles" "0 stage3 z ${D}|sumy z ${M}" "$(_get "https://${M}")"
+_net; _serve "${D}" 1; _serve "${M}" 400
+assert_eq "podaje wydanie sprzed roku, prawdziwie podpisane: nie bierze go" "0 stage3 z ${D}|sumy z ${D}" "$(_get "https://${M}")"
+_net; _serve "${D}" 1; _serve "${M}" 1 other; cat "${T}/other.key" "${T}/ours.key" > "${T}/keyserver"
+assert_eq "lista podpisana obcym kluczem: nie bierze jej" "0 stage3 z ${D}|sumy z ${D}" "$(_get "https://${M}")"
+_net; _serve "${D}" 1; _serve "${M}" 1; rm "${T}/net/${M}/releases/amd64/autobuilds/${SCIEZKA}"*; sed -i "s|^# ts=|zly/../stage3-amd64-x.tar.xz 1\n&|" "${T}/net/${M}/releases/amd64/autobuilds/${LISTA}"
+assert_eq "lista zmieniona po podpisaniu: nie bierze jej" "0 stage3 z ${D}|sumy z ${D}" "$(_get "https://${M}")"
+_net; _serve "${D}" 400
+assert_eq "wszędzie tylko stare: zatrzymuje się" "1 |" "$(_get "")"
+assert_eq "…z powodem, w którym jest zegar" "tak" "$(if grep -q 'days old.*clock' "${T}/log"; then echo tak; else echo nie; fi)"
+_net
+assert_eq "nic nie odpowiada: menu bez \"continue\"" "1 | retry shell log abort" "$(NON_INTERACTIVE=0 _get "https://${M}") $(grep -xE 'retry|shell|continue|log|abort' "${T}/menu" | paste -sd' ')"
+_net; _serve "${D}" 1; rm "${T}/net/${D}/releases/amd64/autobuilds/${SCIEZKA}.DIGESTS"
+assert_eq "bez sum: to samo" "1 stage3 z ${D}| retry shell log abort" "$(NON_INTERACTIVE=0 _get "") $(grep -xE 'retry|shell|continue|log|abort' "${T}/menu" | paste -sd' ')"
+_net; _serve "${D}" 1; echo stary > "${T}/mnt/stage3-amd64-desktop-systemd-20261224T000000Z.tar.xz"
+_get "" >/dev/null
+assert_eq "po starszym, przerwanym pobraniu zostaje tylko nowy plik" "${NAME} ${NAME}.DIGESTS" "$(cd "${T}/mnt"; echo stage3-*)"
+_net; _serve "${D}" 1; mv "${T}/bin/wget" "${T}/bin/wget.off"; cp "${T}/bin/fetch" "${T}/bin/curl"
+assert_eq "nośnik bez wget (Arch): curl" "0 stage3 z ${D}|sumy z ${D}" "$(FIRST='command() { [[ "$*" != "-v wget" ]] && builtin command "$@"; }; export -f command' _get "")"
+assert_eq "…strona błędu nie jest plikiem (-f)" "0" "$(awk '/^curl/ && !/^curl -[a-zA-Z]*f/ { n++ } END { print n + 0 }' "${T}/calls")"
+mv "${T}/bin/wget.off" "${T}/bin/wget"; rm "${T}/bin/curl"
+_net; _serve "${D}" 1; THEN='stage3_verify || true' _get "" >/dev/null
+assert_eq "klucz pobrany do listy wystarcza też na sumy: serwer kluczy pytany raz" "1" "$(grep -c -- '--recv-keys' "${T}/calls" || true)"
 
 echo "=== Co pominięto, zanim był chroot ==="
 # Zewnętrzny proces zapisuje to na nośniku, chroot w /var/log celu. Ostatnie okno ma znać jedno i drugie

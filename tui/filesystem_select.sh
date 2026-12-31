@@ -33,20 +33,28 @@ Select No to skip subvolume creation." || create=$?
         fi
     fi
 
-    local current="${FILESYSTEM:-ext4}"
-    local on_ext4="off" on_btrfs="off" on_xfs="off"
-    case "${current}" in
-        ext4)  on_ext4="on" ;;
-        btrfs) on_btrfs="on" ;;
-        xfs)   on_xfs="on" ;;
-    esac
+    # Only what this live medium can make: mkfs.xfs and mkfs.btrfs are not on every one
+    local current="${FILESYSTEM:-ext4}" missing
+    missing=$(filesystem_tools_missing "${current}" | paste -sd' ' -)
+    if [[ -n "${missing}" ]]; then
+        dialog_msgbox "Not on This Live Medium" \
+            "${current} was chosen before, but this live medium has no ${missing}.\n\nChoose another one, or stop here, install it and start again." || return "${TUI_BACK}"
+        current="ext4"
+    fi
+    local fs desc
+    local -a items=()
+    for fs in ext4 btrfs xfs; do
+        if [[ -n "$(filesystem_tools_missing "${fs}")" ]]; then einfo "Not offered, this live medium cannot make it: ${fs}"; continue; fi
+        case "${fs}" in
+            ext4)  desc="ext4 — stable, proven, recommended for beginners" ;;
+            btrfs) desc="btrfs — snapshots, subvolumes, compression" ;;
+            xfs)   desc="XFS — high performance, good for large files" ;;
+        esac
+        items+=("${fs}" "${desc}" "$([[ "${fs}" == "${current}" ]] && echo on || echo off)")
+    done
 
     local choice
-    choice=$(dialog_radiolist "Root Filesystem" \
-        "ext4"  "ext4 — stable, proven, recommended for beginners" "${on_ext4}" \
-        "btrfs" "btrfs — snapshots, subvolumes, compression" "${on_btrfs}" \
-        "xfs"   "XFS — high performance, good for large files" "${on_xfs}") \
-        || return "${TUI_BACK}"
+    choice=$(dialog_radiolist "Root Filesystem" "${items[@]}") || return "${TUI_BACK}"
 
     if [[ -z "${choice}" ]]; then
         return "${TUI_BACK}"

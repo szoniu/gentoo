@@ -34,7 +34,7 @@ lib/                    — Moduły biblioteczne (NIGDY nie uruchamiać bezpośr
 ├── hardware.sh         — detect_cpu/gpu/disks/esp/installed_oses, detect_asus_rog, detect_surface, detect_umpc, detect_bitlocker, peripheral detect_*, serialize/deserialize_detected_oses, get_hardware_summary
 ├── disk.sh             — Dwufazowe: disk_plan_* → cleanup_target_disk + disk_execute_plan (sfdisk), mount/unmount_filesystems, get_uuid/partuuid, shrink helpers
 ├── network.sh          — check_network, sync_clock (best effort, never through try), install_network_manager, select_fastest_mirror
-├── stage3.sh           — stage3_get_url/download/verify/extract
+├── stage3.sh           — stage3_download/verify/extract, fetch_file (wget albo curl), _stage3_find (podpisana lista z serwera z kreatora, potem distfiles)
 ├── portage.sh          — generate_make_conf (_write_make_conf), portage_sync, profile/cpuflags, install_extra_packages, GURU/Hyprland/niri/Surface/ROG/peripheral installers
 ├── kernel.sh           — kernel_install (dist-kernel, genkernel, surface-kernel, surface-genkernel), _patch_kernel_config, _configure_dracut_root
 ├── bootloader.sh       — bootloader_install, _configure_grub, os-prober mount, _verify_grub_config/_verify_efi_entries
@@ -282,14 +282,14 @@ bash tests/test_second_run.sh    # Drugi instalator obok trwającego: odmowa, --
 bash tests/test_untouched.sh     # Zaglądanie na cudze partycje niczego nie zapisuje (117 assertions)
 bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (62 assertions)
 bash tests/test_bundled_gum.sh   # Skąd jest uruchamiany gum: nowy katalog w każdym przebiegu, `PATH` bez zmian, sprzątanie po Ctrl-C i błędzie (26 assertions)
-bash tests/test_preflight.sh      # Sieć i DNS bez pinga, flaga dbus dla NetworkManagera, odmowa przy 32-bitowym UEFI, zegar (27 assertions)
+bash tests/test_preflight.sh      # Sieć i DNS bez pinga, flaga dbus dla NetworkManagera, odmowa przy 32-bitowym UEFI, zegar, programy na nośniku (41 assertions)
 bash tests/test_users.sh          # Faza kont, także uruchomiona drugi raz (8 assertions)
 bash tests/test_efi_entry.sh      # Wpis UEFI dla tej partycji, także po wcześniejszej instalacji; shim: wpis, plik, GRUB (34 assertions)
 bash tests/test_multiboot.sh     # Multi-boot: detekcja OS-ów, LUKS/LVM, wykluczenia EFI, nośnik live (dm/loop), pomijanie ESP nośnika, czyszczenie po wipe (68 assertions)
 bash tests/test_infer_config.sh  # Config inference from installed system (65 assertions)
 bash tests/test_hybrid_gpu.sh    # Hybrid GPU + ASUS ROG (laptopy, nie płyty główne) + recommendation (34 assertions)
 bash tests/test_validate.sh      # Config validation before install: nośnik live, detekcja poza kreatorem, override związany z dyskiem, układ btrfs, wartości nie do wczytania (58 assertions)
-bash tests/test_stage3.sh        # Podpis i suma stage3 na prawdziwym gpg: podrobiony plik, klucz, także odwołany, wznowienie po odmowie (122 assertions)
+bash tests/test_stage3.sh        # Podpis i suma stage3 na prawdziwym gpg: podrobiony plik, klucz, także odwołany, wznowienie po odmowie, wybrany serwer i data listy (137 assertions)
 bash tests/test_secrets.sh       # Hashe haseł: nie w logu ani w argumentach, w presecie tylko na życzenie, log i preset 0600 (20 assertions)
 bash tests/test_preset_wizard.sh # Kreator po presecie: przeskok, droga wstecz, pakiety, btrfs, czekanie po sfdisk, gum, zapis presetu (106 assertions)
 bash tests/test_shrink.sh        # Shrink + dual-boot: akcje krytyczne, read-back, resolver nowej partycji, konsumpcja TRY_NO_CONTINUE na pty, realny parser sfdisk (78 assertions)
@@ -342,6 +342,8 @@ Pojedynczy test = uruchom jego plik bezpośrednio (`bash tests/test_<x>.sh`). Ca
 - **`grep -oP` (PCRE) niedostępny w stage3 Gentoo**: `grep` w stage3 jest skompilowany bez PCRE. Zawsze POSIX: `sed 's/.*\[//;s/\].*//'` zamiast `grep -oP '\[\K[^]]+'`.
 - **Gentoo `.DIGESTS` format**: Plik jest GPG clearsigned. Sekcja BLAKE2B jest PRZED SHA512. Parsowanie SHA512: `awk` z tracking sekcji (`/^# SHA512/ { in_sha512=1 }`), nie `grep | head -1` (złapie BLAKE2B).
 - **`gpg --verify` mówi tylko, że w pliku JEST dobry podpis** (gentoo#9): nie że podpisany jest cały plik ani czyj to podpis. Suma dopisana przed podpisaną częścią i podpis dowolnym kluczem roota przechodziły. Sumy bierz z `_stage3_signed_text` (sam podpisany tekst, własna baza kluczy, `GOODSIG` + odcisk `GENTOO_GPG_KEY`), nigdy wprost z `.DIGESTS`. Trzy wyniki, nie dwa: zły podpis albo suma = plik skasowany (`--resume` znalazłby go znowu); podpisu nie da się sprawdzić (zegar poza ważnością klucza, pełny `/tmp`) = plik zostaje i powód na ekranie; klucza brak albo jego kopia nie zna podklucza = ponów albo przerwij, bez „continue". Źródła po kolei: serwer kluczy, lista po HTTPS, a kopia z nośnika albo bazy roota tylko wtedy, gdy oba milczą, z ostrzeżeniem: ona nie wie, że klucz został odwołany (`_stage3_get_key`).
+- **Lista `latest-stage3-*.txt` też jest podpisana i ma datę (`# ts=`)**: bez sprawdzenia serwer mógłby podać prawdziwie podpisane wydanie sprzed lat. Starsza niż 60 dni jest odrzucana, pytany jest następny serwer (gentoo#14).
+- **Nośnik nie musi mieć `wget`, `dialog`, `mkfs.xfs` ani `mkfs.btrfs`.** Pliki pobiera `fetch_file`, okna rysuje wbudowany gum, a system plików, którego nośnik nie zrobi (`filesystem_tools_missing`), nie jest na liście i zatrzymuje preflight, zanim ruszy dysk.
 - **`timeout` bez `--foreground` psuje Ctrl-C:** zakłada własną grupę procesów, a bash czeka z pułapką do końca polecenia (`_stage3_within`).
 - **Checkpointy na dysku docelowym**: Po zamontowaniu migrowane z `/tmp` na `${MOUNTPOINT}/tmp/gentoo-installer-checkpoints/`. Reformatowanie dysku automatycznie kasuje checkpointy. Przy wznowieniu `checkpoint_validate()` weryfikuje artefakty przed pominięciem fazy. W chroocie ta sama zmienna przychodzi ze ścieżką gospodarza, więc `main` ustawia ją tam od nowa na `CHECKPOINT_DIR_SUFFIX`; bez tego punkty faz z chroota lądowały w `/mnt/gentoo/mnt/gentoo/tmp/…` i `--resume` ich nie widziało.
 - **stderr redirect a dialog UI**: Gdy stderr przekierowany do log file (`exec 2>>LOG`), `dialog` jest niewidoczny (pisze na stderr). `try()` musi tymczasowo przywrócić stderr (fd 4): `if { true >&4; } 2>/dev/null; then exec 2>&4; fi`.

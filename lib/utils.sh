@@ -244,6 +244,14 @@ countdown() {
     printf "\r%s\n" "$(printf '%-60s' '')" >&2
 }
 
+# filesystem_tools_missing <ext4|btrfs|xfs> — What the installer needs for it and this medium lacks
+filesystem_tools_missing() {
+    local tool
+    local -a tools=("mkfs.$1")
+    if [[ "$1" == "btrfs" ]]; then tools+=(btrfs); fi     # makes the subvolumes
+    for tool in "${tools[@]}"; do command -v "${tool}" &>/dev/null || echo "${tool}"; done
+}
+
 # check_dependencies — Verify required tools are available
 check_dependencies() {
     local -a missing=()
@@ -258,7 +266,6 @@ check_dependencies() {
         umount
         blkid
         lsblk
-        wget
         tar
         gpg
         sha512sum
@@ -271,9 +278,12 @@ check_dependencies() {
         fi
     done
 
-    # dialog or whiptail
-    if ! command -v dialog &>/dev/null && ! command -v whiptail &>/dev/null; then
-        missing+=("dialog|whiptail")
+    if ! command -v wget &>/dev/null && ! command -v curl &>/dev/null; then missing+=("wget or curl"); fi
+
+    # Found out after sfdisk, it was too late: the disk was empty and nothing could format it.
+    # The manual scheme formats nothing, and after the disks phase it is done.
+    if [[ "${PARTITION_SCHEME:-}" != "manual" ]] && ! checkpoint_reached "disks"; then
+        while IFS= read -r dep; do missing+=("${dep} (${FILESYSTEM/xfs/XFS} was chosen)"); done < <(filesystem_tools_missing "${FILESYSTEM:-ext4}")
     fi
 
     if [[ ${#missing[@]} -gt 0 ]]; then
