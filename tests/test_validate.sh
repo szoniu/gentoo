@@ -168,6 +168,25 @@ rc=0
 output=$(validate_config) || rc=$?
 assert_eq "DESKTOP_TYPE=plasma is valid" "0" "${rc}"
 
+# Hyprland and niri come next to a desktop: without one nothing sets the USE flags, a login
+# screen or sound, and emerge stopped on gtkmm at the end of the installation
+for compositor in HYPRLAND NIRI; do
+    clear_config
+    set_valid_config
+    rc=0
+    output=$(export DESKTOP_TYPE="none" "ENABLE_${compositor}=yes"; validate_config) || rc=$?
+    assert_eq "ENABLE_${compositor} without a desktop returns 1" "1" "${rc}"
+    assert_contains "…and says what to change" "ENABLE_${compositor}='yes' needs DESKTOP_TYPE plasma or gnome" "${output}"
+    rc=0
+    output=$(export DESKTOP_TYPE="none" "ENABLE_${compositor}=no"; validate_config) || rc=$?
+    assert_eq "ENABLE_${compositor}=no without a desktop is valid" "0" "${rc}"
+    rc=0
+    output=$(export DESKTOP_TYPE="gnome" "ENABLE_${compositor}=yes"; validate_config) || rc=$?
+    assert_eq "ENABLE_${compositor} next to GNOME is valid" "0" "${rc}"
+done
+clear_config
+set_valid_config
+
 # ============================
 echo ""
 echo "=== Test: Hostname validation ==="

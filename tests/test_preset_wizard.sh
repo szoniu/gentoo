@@ -189,6 +189,11 @@ assert_eq "Hyprland z presetu zostaje, niri się nie dopisuje" "yes no" "${ENABL
 assert_eq "odznaczenie wyłącza, zaznaczenie włącza" "no yes" "$(cat "${T:-/tmp}/wybor.$$"; rm -f "${T:-/tmp}/wybor.$$")"
 ( DESKTOP_TYPE=none; screen_extra_packages >/dev/null 2>&1; echo "${ENABLE_HYPRLAND}" ) > "${T:-/tmp}/wybor.$$"
 assert_eq "bez pulpitu opcji nie ma na liście, więc wybór zostaje" "yes" "$(cat "${T:-/tmp}/wybor.$$"; rm -f "${T:-/tmp}/wybor.$$")"
+# Zaznaczone przy Plasmie, a potem powrót i "bez pulpitu": na liście dodatków już ich nie widać
+_po_wyborze() { ( source "${TUI_DIR:-${SCRIPT_DIR}/tui}/desktop_select.sh";
+    eval "dialog_radiolist() { echo $1; }"; ENABLE_HYPRLAND=yes ENABLE_NIRI=yes; screen_desktop_select >/dev/null 2>&1; echo "${ENABLE_HYPRLAND} ${ENABLE_NIRI}" ); }
+assert_eq "wybór \"bez pulpitu\" wyłącza Hyprlanda i niri" "no no" "$(_po_wyborze none)"
+assert_eq "wybór GNOME ich nie rusza" "yes yes" "$(_po_wyborze gnome)"
 unset ENABLE_HYPRLAND ENABLE_NIRI
 
 EXTRA_PACKAGES="git lsof"

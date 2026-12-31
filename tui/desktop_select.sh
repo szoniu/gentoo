@@ -33,6 +33,9 @@ screen_desktop_select() {
         IGPU_VENDOR="" ; IGPU_DEVICE_NAME=""
         DGPU_VENDOR="" ; DGPU_DEVICE_NAME=""
         DESKTOP_EXTRAS=""
+        # Not on the list of extras without a desktop, so nobody could untick them there
+        ENABLE_HYPRLAND="no" ENABLE_NIRI="no"
+        export ENABLE_HYPRLAND ENABLE_NIRI
         export GPU_VENDOR GPU_DRIVER VIDEO_CARDS GPU_USE_NVIDIA_OPEN
         export HYBRID_GPU IGPU_VENDOR IGPU_DEVICE_NAME DGPU_VENDOR DGPU_DEVICE_NAME
         export DESKTOP_EXTRAS

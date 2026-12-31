@@ -270,6 +270,15 @@ validate_config() {
         errors+=("DESKTOP_TYPE='${DESKTOP_TYPE}' — must be plasma, gnome, or none")
     fi
 
+    # They come next to a desktop, which brings the USE flags, the login screen and sound
+    if [[ "${DESKTOP_TYPE:-}" == "none" ]]; then
+        for var in ENABLE_HYPRLAND ENABLE_NIRI; do
+            if [[ "${!var:-no}" == "yes" ]]; then
+                errors+=("${var}='yes' needs DESKTOP_TYPE plasma or gnome, not none")
+            fi
+        done
+    fi
+
     if [[ -n "${SWAP_TYPE:-}" ]] && \
        [[ "${SWAP_TYPE}" != "zram" && "${SWAP_TYPE}" != "partition" && "${SWAP_TYPE}" != "file" && "${SWAP_TYPE}" != "none" ]]; then
         errors+=("SWAP_TYPE='${SWAP_TYPE}' — must be zram, partition, file, or none")
