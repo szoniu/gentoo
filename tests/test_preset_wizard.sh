@@ -126,6 +126,24 @@ assert_eq "Esc w polu ścieżki: wstecz"       "${TUI_BACK}:"          "$(_save 
 assert_eq "pusta ścieżka: dalej, bez zapisu" "${TUI_NEXT}:"          "$(_save 0 0 "")"
 assert_eq "Yes i ścieżka: zapis i dalej"     "${TUI_NEXT}:[/x.conf]" "$(_save 0 0 /x.conf)"
 
+# ---------------------------------------------------------------------------
+echo "=== Preset, którego nie da się bezpiecznie wczytać (gentoo#27) ==="
+_bad="${TEST_TMPDIR}/zly.conf"; printf '%s\n' "KEYMAP='de'" 'HOSTNAME="$(id)"' > "${_bad}"
+_import() {
+    (
+        KEYMAP=pl HOSTNAME=moj TARGET_DISK=/dev/sda _PRESET_SKIP_TO_USER=""
+        dialog_menu() { echo file; }; dialog_inputbox() { echo "${_bad}"; }; dialog_yesno() { echo "PYTANIE" >> "${TEST_TMPDIR}/okna"; }
+        dialog_msgbox() { echo "$1" >> "${TEST_TMPDIR}/okna"; }
+        : > "${TEST_TMPDIR}/okna"; rc=0; screen_preset_load >/dev/null 2>&1 || rc=$?
+        echo "${rc} ${KEYMAP} ${HOSTNAME} ${TARGET_DISK} skok=${_PRESET_SKIP_TO_USER:-} $(paste -sd'|' "${TEST_TMPDIR}/okna")"
+    )
+}
+assert_eq "komunikat i powrót, nic nie wczytane, bez pytania o przeskok" \
+    "${TUI_BACK} pl moj /dev/sda skok= Preset Not Loaded" "$(_import)"
+for _f in "${SCRIPT_DIR}"/presets/*.conf; do
+    assert_eq "przykład $(basename "${_f}") się wczytuje" "0" "$( ( config_load "${_f}" >/dev/null 2>&1; echo $? ) )"
+done
+
 # Użytkownik wciska tylko Enter: checklista oddaje to, co było zaznaczone,
 # a pole tekstowe swoją podpowiedź.
 dialog_checklist() {

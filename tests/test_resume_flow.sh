@@ -87,6 +87,8 @@ assert_contains "wizard, that partition kept: still a resume" "PROGRESS resume r
 out=$(INFER_FAILS=1 _main 1 /dev/sdb2)
 assert_eq "wizard, another disk: a new installation without the old checkpoints" "PROGRESS full root= esp= disk=/dev/sdc" \
     "$(_progress "${out}" | sed 's/esp=[^ ]*/esp=/; s/  *config=.*//')"
+out=$(WIZARD_DISK=/dev/sdb WIZARD_ROOT=/dev/sdb2 _main 1 /dev/sdb2 'export EXTRA_PACKAGES="a \"b\"";')
+assert_contains "a value the chroot would refuse to load: the wizard asks" "WIZARD" "${out}"
 # The one that could not be looked into can be the right one, so it is said where the
 # user is about to say yes
 _shows='RESUME_UNREADABLE=/dev/sda7; dialog_msgbox() { echo "BOX $2"; };'

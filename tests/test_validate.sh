@@ -280,6 +280,25 @@ rc=0
 output=$(validate_config) || rc=$?
 assert_eq "DRY_RUN=1 skips block device check" "0" "${rc}"
 
+echo ""
+echo "=== Test: typed values that the chroot would refuse to load (gentoo#27) ==="
+# Without this the refusal comes after the disk has been partitioned
+set_valid_config
+EXTRA_PACKAGES='app-editors/vim "www-client/firefox"'
+assert_contains "quotes in the package list" "- EXTRA_PACKAGES must not contain quotes" "$(validate_config 2>/dev/null || true)"
+EXTRA_PACKAGES='>=app-editors/vim-9:0 ~media-libs/foo-1 dev-libs/bar[baz]'
+assert_eq "package atoms are fine" "" "$(validate_config 2>/dev/null || true)"
+EXTRA_PACKAGES="" DGPU_DEVICE_NAME="GeForce \"RTX\" 40\$0"
+assert_eq "so is any name of a device" "" "$(validate_config 2>/dev/null || true)"
+unset EXTRA_PACKAGES DGPU_DEVICE_NAME
+# bash works out numbers, a command in an index included
+_ran="/tmp/gentoo-test-validate-ran-$$"; rm -f "${_ran}"
+for _v in SWAP_SIZE_MIB SHRINK_NEW_SIZE_MIB; do
+    ( SWAP_TYPE=file SWAP_SIZE_MIB=1024 SHRINK_PARTITION=/dev/sda1; printf -v "${_v}" '%s' "a[\$(touch ${_ran})]"; validate_config >/dev/null 2>&1 ) || true
+    assert_eq "${_v} typed as a command is not run" "no" "$([[ -e "${_ran}" ]] && echo RAN || echo no)"
+done
+rm -f "${_ran}"
+
 # Cleanup
 rm -f "${LOG_FILE}"
 

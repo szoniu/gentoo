@@ -303,7 +303,10 @@ Pojedynczy test = uruchom jego plik bezpośrednio (`bash tests/test_<x>.sh`). Ca
 - `lib/constants.sh` używa `: "${VAR:=default}"` zamiast `readonly` żeby testy mogły nadpisywać
 - `lib/protection.sh` sprawdza `$_GENTOO_INSTALLER` — testy muszą to exportować
 - `config_save` używa `${VAR@Q}` (bash 4.4+) do bezpiecznego quotingu, tworzy plik z `umask 077` (zawiera hashe haseł)
-- `config_load` source'uje przefiltrowany plik tymczasowy (tylko znane CONFIG_VARS), nie surowy input — zapobiega injection
+- **`config_load` wykonuje tylko to, co przepuści `_config_plain_lines`:** znane CONFIG_VARS, których WARTOŚĆ też jest zwykłym tekstem (`'…'`, `$'…'`, `"…"` bez niczego do rozwinięcia, zwykłe słowo). Jedna inna linia i z pliku nie jest wczytywane nic. Samo sprawdzanie nazwy wykonywało jako root `HOSTNAME=x$(…)` z pliku podłożonego w `/tmp` (gentoo#27).
+- **Zwykły tekst też bywa wykonany później**, więc `_config_values_fit` patrzy na wartości: bash liczy `a[$(…)]` w `[[ x -le 0 ]]`, a `/etc/conf.d/*`, `/etc/default/grub` i `make.conf` są czytane jak powłoka. Nowa zmienna liczbowa idzie na listę rozmiarów, nowa z dowolnym tekstem na listę wyjątków. `validate_config` pyta o to samo, bo wartości z kreatora wczytuje dopiero chroot, już po partycjonowaniu.
+- **Plik o stałej nazwie w `/tmp` musi należeć do roota albo do osoby, która uruchomiła `sudo` lub `doas`** (`config_is_ours`), i nikt inny nie może do niego pisać. Zwykłe wartości wystarczą do szkody: inny dysk, hash cudzego hasła. Plik podany przez `--config` jest brany zawsze. Po `su` nie wiadomo, kto prosił: trzeba podać nazwę.
+- **`[[:space:]]` to nie to, na czym bash dzieli słowa:** CR, VT i FF przed `#` nie zaczynają komentarza. We wzorcach tylko spacja i tabulacja, a komentarze nie idą dalej.
 - Dialog: `2>&1 >/dev/tty` (dialog) vs `3>&1 1>&2 2>&3` (whiptail) — oba obsłużone w `lib/dialog.sh`
 - Pliki lib/ NIGDY nie są uruchamiane bezpośrednio — zawsze sourcowane
 - **`$*` vs `"$@"` vs `printf '%q '`**: Gdy komenda jest budowana jako string i później wykonywana przez `bash -c`, `$*` traci quoting argumentów ze spacjami (np. `"EFI System Partition"` → trzy osobne tokeny). Rozwiązanie: `printf '%q ' "$@"` zachowuje quoting. Dotyczy: `disk_plan_add()`, `disk_plan_add_stdin()`, `chroot_exec()`, `dialog_prgbox()`. Bezpośrednie wykonanie (`"$@"`) nie ma tego problemu.

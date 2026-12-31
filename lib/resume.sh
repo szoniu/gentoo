@@ -184,8 +184,10 @@ _copy_resume_data() {
         # that could belong to somebody else, or be a link to another place.
         rm -f "${CONFIG_FILE}"
         ( umask 077; cp "${root}${CONFIG_ON_TARGET}" "${CONFIG_FILE}" ) || return 1
-        # TARGET_DISK is near the top, so a file cut off further on still has it
-        if _is_plain_config "${CONFIG_FILE}"; then
+        # TARGET_DISK is near the top, so a file cut off further on still has it. In a
+        # subshell, only to see whether it can be loaded: an earlier version of the
+        # installer took values that config_load refuses now.
+        if _is_plain_config "${CONFIG_FILE}" && ( config_load "${CONFIG_FILE}" ) >/dev/null 2>&1; then
             RESUME_HAS_CONFIG=1
         else
             ewarn "The config on the disk is damaged — working it out from the installed system"
