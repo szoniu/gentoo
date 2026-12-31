@@ -26,16 +26,32 @@ X11=etc/X11/xorg.conf.d/00-keyboard.conf
 _layout() { ( _write "$1"; sed -n -E 's/.*"Xkb(Layout|Variant)" "(.*)"/\2/p' "${SYS_ROOT}/${X11}" | paste -sd' ' ); }
 
 echo "=== Every keymap the wizard offers ==="
-for c in us:us uk:gb de:de fr:fr es:es it:it pl:pl br:br jp106:jp; do assert_eq "${c%%:*}" "${c#*:}" "$(_layout "${c%%:*}")"; done
+# Compared with the desktop key by key on a real console: "de" and "fr" have @ [ ] # in other
+# places, so a password with them would not pass on the login screen. "br" does not exist.
+assert_eq "the list" "us uk de-latin1 fr-latin9 es it pl br-abnt2 ru jp106 custom" \
+    "$(sed -n '/"Console Keymap"/,/BACK/s/^ *"\([^" ]*\)" .*/\1/p' "${SCRIPT_DIR}/tui/locale_config.sh" | paste -sd' ')"
+for c in us:us uk:gb de-latin1:de fr-latin9:fr es:es it:it pl:pl br-abnt2:br jp106:jp; do assert_eq "${c%%:*}" "${c#*:}" "$(_layout "${c%%:*}")"; done
 assert_eq "ru: the Latin one first, or no password could be typed" "us,ru" "$(_layout ru)"
 assert_eq "…and a way to switch" "1" "$(_write ru; grep -c 'grp:alt_shift_toggle' "${SYS_ROOT}/${X11}")"
 
 echo "=== Written by hand: where the letters are is a matter of the variant ==="
-for c in pl2:pl de-latin1-nodeadkeys:de br-abnt2:br fr_CH-latin1:"ch fr" sg-latin1:ch la-latin1:latam cz-qwertz:cz cz-lat2:"cz qwerty" \
+for c in pl2:pl de:de fr:fr de-latin1-nodeadkeys:de fr_CH-latin1:"ch fr" sg-latin1:ch la-latin1:latam cz-qwertz:cz cz-lat2:"cz qwerty" \
          trq:tr trf:"tr f" us-acentos:"us intl" dvorak:"us dvorak" colemak:"us colemak" et:ee sr-cy:us,rs sr-latin:"rs latin"; do
     assert_eq "${c%%:*}" "${c#*:}" "$(_layout "${c%%:*}")"
 done
 assert_eq "not known: the American one, not none" "us us" "$(_layout zz-klingon) $(_layout '')"
+
+echo "=== The console of the installed system ==="
+# _console <init> <keymap> — what is written when kbd has only pl and de-latin1
+_console() {
+    ( SYS_ROOT=$(mktemp -d "${T}/root.XXXXXX"); mkdir -p "${SYS_ROOT}/usr/share/keymaps/i386/qwerty" "${SYS_ROOT}/etc/conf.d"
+      touch "${SYS_ROOT}/usr/share/keymaps/i386/qwerty/"{pl,de-latin1}.map.gz
+      INIT_SYSTEM="$1" KEYMAP="$2"; system_set_keymap >/dev/null 2>&1
+      cat "${SYS_ROOT}/etc/vconsole.conf" "${SYS_ROOT}/etc/conf.d/keymaps" 2>/dev/null | grep -iE '^keymap=' || true )
+}
+assert_eq "systemd" "KEYMAP=de-latin1" "$(_console systemd de-latin1)"
+assert_eq "OpenRC" 'keymap="pl"' "$(_console openrc pl)"
+assert_eq "a name that is not there would be a failed service on every start" 'KEYMAP=us keymap="us"' "$(_console systemd br) $(_console openrc pll)"
 
 echo "=== Plasma ==="
 assert_eq "OpenRC has no localed, so KDE is told by its own file" "LayoutList=pl" \

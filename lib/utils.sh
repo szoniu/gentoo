@@ -864,7 +864,7 @@ _xkb_keyboard() {
 _use_keymap_now() {
     if [[ "${DRY_RUN:-0}" == "1" || ! "$(tty)" =~ ^/dev/tty[0-9]+$ ]] || ! _xkb_keyboard; then return 0; fi
     if loadkeys "${KEYMAP}" &>/dev/null; then return 0; fi
-    dialog_msgbox "Keyboard" "This console could not be switched to '${KEYMAP}'. The installed system will use it, so type passwords with letters and digits that are in the same place on both keyboards." || true
+    dialog_msgbox "Keyboard" "This console could not be switched to '${KEYMAP}'. If the name is right, the installed system will use it, so type passwords with letters and digits that are in the same place on both keyboards." || true
 }
 
 # _infer_from_timezone — Read timezone

@@ -83,16 +83,21 @@ HOSTSEOF
 # --- Keymap ---
 
 system_set_keymap() {
-    local keymap="${KEYMAP:-us}"
+    local keymap="${KEYMAP:-us}" root="${SYS_ROOT:-}"
+    # A name that kbd does not have is a failed service on every start
+    if [[ -d "${root}/usr/share/keymaps" && -z "$(find "${root}/usr/share/keymaps" -name "${keymap}.map*" -print -quit)" ]]; then
+        ewarn "There is no console keymap '${keymap}': the console gets the American one"
+        keymap=us
+    fi
     einfo "Setting keymap: ${keymap}"
 
     if [[ "${INIT_SYSTEM:-systemd}" == "systemd" ]]; then
-        mkdir -p /etc/vconsole.conf.d
-        cat > /etc/vconsole.conf << VCEOF
+        mkdir -p "${root}/etc/vconsole.conf.d"
+        cat > "${root}/etc/vconsole.conf" << VCEOF
 KEYMAP=${keymap}
 VCEOF
     else
-        cat > /etc/conf.d/keymaps << KMEOF
+        cat > "${root}/etc/conf.d/keymaps" << KMEOF
 keymap="${keymap}"
 windowkeys="YES"
 extended_keymaps=""
