@@ -125,6 +125,12 @@ instrukcje). Gdy nie przechodzi — przepisuje `make.conf` na `native` → `x86-
 - **cpuid2cpuflags**: uruchamiany w fazie portage_sync (PRZED @world) żeby pakiety budowały się z optymalizacjami CPU
 - **Hardware patches** (genkernel/surface only): `_patch_kernel_config` robi `localmodconfig` + force-add krytycznych modułów (NVMe, WiFi by vendor, GPU, sensors, …). Pełna lista modułów → **[docs/HARDWARE.md](docs/HARDWARE.md#hardware-patches-kernela-libkernelsh-_patch_kernel_config)**.
 
+### Klawiatura ekranu logowania i pulpitu
+
+`KEYMAP` to nazwa mapy konsoli i do pulpitu nie dociera. `system_set_desktop_keymap` (`lib/system.sh`) po instalacji pulpitu pisze `/etc/X11/xorg.conf.d/00-keyboard.conf`: czyta go SDDM, a `systemd-localed` podaje go Plasmie i GNOME. Na OpenRC nie ma localed, więc Plasma dostaje `/etc/xdg/kxkbrc` (GNOME na OpenRC nie dostaje nic). Nazwy konsoli i XKB się różnią (`uk` to `gb`, `trf` to `tr` z wariantem `f`), dlatego zawsze przez `_xkb_keyboard` (`lib/utils.sh`). Przy cyrylicy pierwszy jest układ `us`, inaczej nie da się wpisać hasła.
+
+**Hasło ma być wpisywane tą samą klawiaturą co później na ekranie logowania**, więc kreator zaraz po wyborze mapy przełącza na nią konsolę (`_use_keymap_now`). Bez tego "y" i "z" na niemieckiej zamieniały się miejscami i nikt by się nie zalogował.
+
 ### Time sync (chrony OpenRC)
 
 Systemd ma `timesyncd` w bazie — działa od pierwszego boota. OpenRC nie ma nic — bez time-syncu pierwszy `emerge --sync` po reboocie umie paść na SSL handshake jeśli zegar dryfnął. `system_finalize()` w `lib/system.sh`:

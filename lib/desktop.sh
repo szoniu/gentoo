@@ -32,6 +32,7 @@ desktop_install() {
             _install_gnome_desktop
             ;;
     esac
+    system_set_desktop_keymap
 
     # Install Gentoo artwork (icons, logos, wallpapers)
     try "Installing Gentoo artwork" emerge --quiet --keep-going x11-themes/gentoo-artwork || true

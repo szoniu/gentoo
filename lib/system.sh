@@ -83,22 +83,61 @@ HOSTSEOF
 # --- Keymap ---
 
 system_set_keymap() {
-    local keymap="${KEYMAP:-us}"
+    local keymap="${KEYMAP:-us}" root="${SYS_ROOT:-}"
+    # A name that kbd does not have is a failed service on every start
+    if [[ -d "${root}/usr/share/keymaps" && -z "$(find "${root}/usr/share/keymaps" -name "${keymap}.map*" -print -quit)" ]]; then
+        ewarn "There is no console keymap '${keymap}': the console gets the American one"
+        keymap=us
+    fi
     einfo "Setting keymap: ${keymap}"
 
     if [[ "${INIT_SYSTEM:-systemd}" == "systemd" ]]; then
-        mkdir -p /etc/vconsole.conf.d
-        cat > /etc/vconsole.conf << VCEOF
+        mkdir -p "${root}/etc/vconsole.conf.d"
+        cat > "${root}/etc/vconsole.conf" << VCEOF
 KEYMAP=${keymap}
 VCEOF
     else
-        cat > /etc/conf.d/keymaps << KMEOF
+        cat > "${root}/etc/conf.d/keymaps" << KMEOF
 keymap="${keymap}"
 windowkeys="YES"
 extended_keymaps=""
 dumpkeys_charset=""
 fix_euro="NO"
 KMEOF
+    fi
+}
+
+# system_set_desktop_keymap — The same keyboard on the login screen and on the desktop
+#
+# The setting of the console does not reach them: they had the American layout, whatever
+# had been chosen.
+system_set_desktop_keymap() {
+    local dir="${SYS_ROOT:-}/etc/X11/xorg.conf.d"
+    _xkb_keyboard || ewarn "No desktop keyboard is known for the keymap '${KEYMAP}': the login screen will have the American one"
+    einfo "Keyboard of the desktop: ${XKB_LAYOUT} ${XKB_VARIANT}"
+
+    # The file localectl writes. SDDM reads it, systemd-localed tells it to Plasma and GNOME
+    mkdir -p "${dir}"
+    {
+        echo 'Section "InputClass"'
+        echo '        Identifier "system-keyboard"'
+        echo '        MatchIsKeyboard "on"'
+        echo "        Option \"XkbLayout\" \"${XKB_LAYOUT}\""
+        if [[ -n "${XKB_VARIANT}" ]]; then echo "        Option \"XkbVariant\" \"${XKB_VARIANT}\""; fi
+        if [[ -n "${XKB_OPTIONS}" ]]; then echo "        Option \"XkbOptions\" \"${XKB_OPTIONS}\""; fi
+        echo 'EndSection'
+    } > "${dir}/00-keyboard.conf"
+
+    # There is no localed on OpenRC. What the user sets in Plasma goes before this one
+    if [[ "${DESKTOP_TYPE:-}" == "plasma" && "${INIT_SYSTEM:-systemd}" == "openrc" ]]; then
+        mkdir -p "${SYS_ROOT:-}/etc/xdg"
+        {
+            echo "[Layout]"
+            echo "LayoutList=${XKB_LAYOUT}"
+            if [[ -n "${XKB_VARIANT}" ]]; then echo "VariantList=${XKB_VARIANT}"; fi
+            if [[ -n "${XKB_OPTIONS}" ]]; then echo "Options=${XKB_OPTIONS}"; echo "ResetOldOptions=true"; fi
+            echo "Use=true"
+        } > "${SYS_ROOT:-}/etc/xdg/kxkbrc"
     fi
 }
 

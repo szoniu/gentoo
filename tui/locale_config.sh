@@ -48,12 +48,12 @@ Tip: Run 'ls /usr/share/zoneinfo/' to see available zones." \
     keymap_choice=$(dialog_menu "Console Keymap" \
         "us"    "US English" \
         "uk"    "UK English" \
-        "de"    "German" \
-        "fr"    "French" \
+        "de-latin1" "German" \
+        "fr-latin9" "French" \
         "es"    "Spanish" \
         "it"    "Italian" \
         "pl"    "Polish" \
-        "br"    "Brazilian Portuguese" \
+        "br-abnt2" "Brazilian Portuguese" \
         "ru"    "Russian" \
         "jp106" "Japanese" \
         "custom" "Enter custom keymap") \
@@ -66,6 +66,7 @@ Tip: Run 'ls /usr/share/zoneinfo/' to see available zones." \
 
     KEYMAP="${keymap_choice}"
     export KEYMAP
+    _use_keymap_now
 
     einfo "Timezone: ${TIMEZONE}, Locale: ${LOCALE}, Keymap: ${KEYMAP}"
     return "${TUI_NEXT}"
