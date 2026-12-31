@@ -730,3 +730,16 @@ resume_abandon() {
     RESUME_FOUND_FSTYPE=""
     export RESUME_FOUND_PARTITION RESUME_FOUND_FSTYPE
 }
+
+# resume_adopt_swap — The swap partition this installation has made, when nothing says so
+#
+# Before the fstab phase nothing on the disk names it, and without a config it was
+# replaced by zram, with the partition left unused.
+resume_adopt_swap() {
+    local swap
+    if [[ -n "${SWAP_TYPE:-}${SWAP_PARTITION:-}" ]] || ! _disk_is_ours; then return 0; fi
+    if swap=$(_swap_next_to_root); then
+        SWAP_TYPE="partition" SWAP_PARTITION="${swap}"
+        export SWAP_TYPE SWAP_PARTITION
+    fi
+}

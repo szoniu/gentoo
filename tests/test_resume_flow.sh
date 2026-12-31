@@ -105,6 +105,15 @@ out=$(OSES="[/dev/sdb2]=Gentoo" _main 1 /dev/sdb2 "${_infers}")
 assert_eq "…the half-installed system is not another system" "SCHEME auto reuse= windows=0 swap=zram" "$(_scheme "${out}")"
 out=$(OSES="[/dev/sdc3]=Windows" _main 1 /dev/sdb2 "${_infers}")
 assert_eq "…and one on another disk says nothing about this one" "SCHEME auto reuse= windows=1 swap=zram" "$(_scheme "${out}")"
+# Before the fstab phase nothing names the swap partition this installation has made. Taken for
+# zram, it lay there unused.
+_disk() { echo 'infer_config_from_partition() { ROOT_PARTITION=/dev/sdb2 ESP_PARTITION=/dev/sdb1 TARGET_DISK=/dev/sdb; }; lsblk() { case "$*" in
+    -nsrpo*) echo "$(_partition_to_disk "${*: -1}") disk" ;;
+    *PATH,TYPE,FSTYPE*) printf "%s\n" "/dev/sdb disk" "/dev/sdb1 part vfat" "/dev/sdb2 part ext4" '"$1"' ;;
+    *PATH,FSTYPE*) printf "%s\n" "/dev/sdb1 vfat" "/dev/sdb2 ext4" '"$2"' ;; esac; };'; }
+assert_contains "a swap partition next to our root and ESP, and nothing else: it is used" "swap=partition" "$(_main 1 /dev/sdb2 "$(_disk '"/dev/sdb3 part swap"' '"/dev/sdb3 swap"')")"
+assert_contains "…next to somebody else's partition: it may be theirs" "swap=zram" "$(_main 1 /dev/sdb2 "$(_disk '"/dev/sdb3 part swap" "/dev/sdb4 part ntfs"' '"/dev/sdb3 swap"')")"
+assert_contains "…there is none: what the wizard offers first" "swap=zram" "$(_main 1 /dev/sdb2 "$(_disk '' '')")"
 rm -f "${CONFIG_FILE}"
 out=$(_main 2 "")
 assert_contains "nothing found: stop" "No interrupted installation was found" "${out}"
