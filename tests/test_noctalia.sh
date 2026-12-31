@@ -56,10 +56,11 @@ assert_eq "…and finds the configuration of Hyprland in it" "hyprland.lua" \
 
 echo "=== The package ==="
 ( try() { shift; echo "$*" >> "${T}/calls"; }; mkdir() { :; }; _install_noctalia_compositor() { :; }; _configure_noctalia_autostart() { echo "configure $1" >> "${T}/calls"; }
+  setup_guru_repository() { echo "guru ${ENABLE_GURU}" >> "${T}/calls"; }
   eval "$(declare -f install_noctalia_shell | sed "s|/etc/portage|${T}|g")"
   ENABLE_NOCTALIA=yes NOCTALIA_COMPOSITOR=niri; command mkdir -p "${T}/package.accept_keywords"; install_noctalia_shell ) >/dev/null 2>&1
-assert_eq "its name since version 5, and nothing it has built in" \
-    "emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n gui-apps/noctalia|configure niri" "$(paste -sd'|' "${T}/calls")"
+assert_eq "GURU, also when the config file does not have it, then its name since version 5" \
+    "guru yes|emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n gui-apps/noctalia|configure niri" "$(paste -sd'|' "${T}/calls")"
 
 echo ""
 echo "=== Results ==="
