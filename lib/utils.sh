@@ -882,6 +882,68 @@ _infer_from_hostname() {
     fi
 }
 
+# _xkb_keyboard — The keymap of the console as a graphical session knows it
+#
+# Sets XKB_LAYOUT, XKB_VARIANT and XKB_OPTIONS. The names are not the same ("uk" is "gb"),
+# and a wrong variant is a password that cannot be typed. After kbd-model-map of systemd,
+# which OpenRC does not have. Returns 1 for a name it does not know: the American then.
+_xkb_keyboard() {
+    local LC_ALL=C map="${KEYMAP:-us}" name
+    XKB_LAYOUT="" XKB_VARIANT="" XKB_OPTIONS=""
+    case "${map}" in
+        us-acentos)            XKB_LAYOUT=us XKB_VARIANT=intl ;;
+        dvorak-l|dvorak-r)     XKB_LAYOUT=us XKB_VARIANT="${map}" ;;
+        dvorak-programmer)     XKB_LAYOUT=us XKB_VARIANT=dvp ;;
+        dvorak|colemak)        XKB_LAYOUT=us XKB_VARIANT="${map}" ;;
+        uk|uk-*)               XKB_LAYOUT=gb ;;
+        jp*)                   XKB_LAYOUT=jp ;;
+        la-latin1)             XKB_LAYOUT=latam ;;
+        cf|cf-*)               XKB_LAYOUT=ca ;;
+        sv|sv-*)               XKB_LAYOUT=se ;;
+        sg|sg-*|de_CH*)        XKB_LAYOUT=ch ;;
+        fr_CH*)                XKB_LAYOUT=ch XKB_VARIANT=fr ;;
+        fr-bepo*)              XKB_LAYOUT=fr XKB_VARIANT=bepo ;;
+        cz-qwerty)             XKB_LAYOUT=cz XKB_VARIANT=qwerty ;;
+        # These start as American, and a key makes them Czech, Slovak or Lithuanian
+        cz-lat2*|cz-cp1250)    XKB_LAYOUT=us,cz ;;
+        sk-qwerty|sk-prog-qwerty) XKB_LAYOUT=us,sk ;;
+        lt|lt.l4)              XKB_LAYOUT=lt XKB_VARIANT=us ;;
+        # No layout has the letters and digits where these have them
+        sk-*qwertz|trf-*)      XKB_LAYOUT=us; return 1 ;;
+        de-*nodeadkeys)        XKB_LAYOUT=de XKB_VARIANT=nodeadkeys ;;
+        hu101)                 XKB_LAYOUT=hu XKB_VARIANT=qwerty ;;
+        croat)                 XKB_LAYOUT=hr ;;
+        slovene)               XKB_LAYOUT=si ;;
+        trf*|tr_f*)            XKB_LAYOUT="tr" XKB_VARIANT=f ;;
+        trq*|tr_q*)            XKB_LAYOUT="tr" ;;
+        et|et-*)               XKB_LAYOUT=ee ;;
+        sr-latin)              XKB_LAYOUT=rs XKB_VARIANT=latin ;;
+        sr-*)                  XKB_LAYOUT=rs ;;
+        *)  name="${map%%[^a-z]*}"    # pl2, de-latin1, br-abnt2
+            case "${name}" in
+                be|bg|by|br|cz|de|dk|es|fi|fr|gr|hu|il|is|it|lt|lv|mk|nl|no|pl|pt|ro|ru|se|sk|ua|us) XKB_LAYOUT="${name}" ;;
+                *) XKB_LAYOUT=us; return 1 ;;
+            esac ;;
+    esac
+    # No Latin letters on it: a password could not be typed. That one first, Alt+Shift switches
+    case "${XKB_LAYOUT}:${XKB_VARIANT}" in
+        ru:|ua:|by:|bg:|gr:|mk:|il:|rs:) XKB_LAYOUT="us,${XKB_LAYOUT}" ;;
+    esac
+    if [[ "${XKB_LAYOUT}" == us,* ]]; then XKB_OPTIONS="grp:alt_shift_toggle"; fi
+}
+
+# _use_keymap_now — The passwords are typed next, with the keyboard they will be typed
+# with later. Otherwise "y" and "z" change places on a German one, and nobody gets in.
+# Only the console itself: over SSH and in a window the characters come ready.
+_use_keymap_now() {
+    local map="${KEYMAP:-us}"
+    if [[ "${DRY_RUN:-0}" == "1" || ! "$(tty)" =~ ^/dev/tty[0-9]+$ ]]; then return 0; fi
+    # The login screen will have the American one, so the password is typed with that
+    if ! _xkb_keyboard && [[ "${DESKTOP_TYPE:-none}" != "none" ]]; then map=us; fi
+    if loadkeys "${map}" &>/dev/null; then return 0; fi
+    dialog_msgbox "Keyboard" "This console could not be switched to '${map}'. If the name is right, the installed system will use it, so type passwords with letters and digits that are in the same place on both keyboards." || true
+}
+
 # _infer_from_timezone — Read timezone
 _infer_from_timezone() {
     local mp="$1"

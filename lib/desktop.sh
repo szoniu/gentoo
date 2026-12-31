@@ -32,6 +32,7 @@ desktop_install() {
             _install_gnome_desktop
             ;;
     esac
+    system_set_desktop_keymap
 
     einfo "Desktop installation complete"
 }
