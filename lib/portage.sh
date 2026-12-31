@@ -1395,7 +1395,7 @@ install_sensor_tools() {
     if [[ "${INIT_SYSTEM:-systemd}" == "systemd" ]]; then
         einfo "iio-sensor-proxy auto-started via systemd/udev"
     else
-        ewarn "iio-sensor-proxy requires systemd for automatic startup"
+        rc-update add iio-sensor-proxy default &>/dev/null || ewarn "iio-sensor-proxy could not be enabled: rc-update add iio-sensor-proxy default"
     fi
 }
 

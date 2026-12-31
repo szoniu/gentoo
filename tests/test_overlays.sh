@@ -32,7 +32,7 @@ cat > "${T}/bin/emerge" <<'S'
 if [[ "$1" == --sync ]]; then grep -xF -- "$2" "${T}/enabled" >/dev/null || exit 1; echo "sync $2" >> "${T}/did"
 else for a in "$@"; do case "$a" in */*) echo "$a" >> "${T}/did" ;; esac; done; fi
 S
-printf '#!/bin/sh\n' > "${T}/bin/systemctl"; cp "${T}/bin/systemctl" "${T}/bin/git"; chmod +x "${T}/bin/"*
+printf '#!/bin/sh\n' > "${T}/bin/systemctl"; cp "${T}/bin/systemctl" "${T}/bin/git"; printf '#!/bin/sh\necho "rc $*" >> "%s/did"\n' "${T}" > "${T}/bin/rc-update"; chmod +x "${T}/bin/"*
 export T PATH="${T}/bin:${PATH}"
 
 # _did <functions> — what was synced and installed, or that it stopped
@@ -54,6 +54,7 @@ assert_eq "not on the list: added by its address" "0 sync zGentoo" "$(LISTED=my-
 echo "=== A package that is only in GURU ==="
 export ENABLE_SENSORS=yes ENABLE_GURU=no
 assert_eq "GURU is switched on for it" "0 sync guru,gnome-extra/iio-sensor-proxy" "$(_did install_sensor_tools)"
+assert_eq "…and on OpenRC, where nothing else starts it, it is a service" "0 sync guru,gnome-extra/iio-sensor-proxy,rc add iio-sensor-proxy default" "$(INIT_SYSTEM=openrc _did install_sensor_tools)"
 assert_eq "…with the keyword, without which emerge stops" "gnome-extra/iio-sensor-proxy ~amd64" "$(cat "${PORTAGE_DIR}/package.accept_keywords/iio-sensor-proxy" 2>/dev/null || true)"
 assert_eq "…and what was chosen for GURU stays" "no" "$(_need_guru app-misc/brightnessctl >/dev/null 2>&1; echo "${ENABLE_GURU}")"
 
