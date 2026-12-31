@@ -539,27 +539,26 @@ install_noctalia_shell() {
     local compositor="${NOCTALIA_COMPOSITOR:-hyprland}"
     einfo "Installing Noctalia Shell with ${compositor}..."
 
-    # Accept ~amd64 for all GURU packages (noctalia-shell + transitive deps like brightnessctl)
+    # It is only there. The wizard switches GURU on, a config file may not
+    if [[ "${ENABLE_GURU:-no}" != "yes" ]]; then
+        ENABLE_GURU=yes
+        setup_guru_repository
+    fi
+
+    # Accept ~amd64 for all GURU packages (Noctalia, niri and their dependencies)
     mkdir -p /etc/portage/package.accept_keywords
     echo "*/*::guru ~amd64" > /etc/portage/package.accept_keywords/guru
-
-    # Disable breakpad on noctalia-qs — optional crash reporter, pulls ~amd64 dep from ::gentoo
-    mkdir -p /etc/portage/package.use
-    grep -qxF "gui-apps/noctalia-qs -breakpad" /etc/portage/package.use/noctalia 2>/dev/null || \
-        echo "gui-apps/noctalia-qs -breakpad" >> /etc/portage/package.use/noctalia 2>/dev/null || true
+    # Read by --resume when the configuration is lost (_infer_from_guru_noctalia)
+    printf '%s\n' "# Noctalia with ${compositor}" "gui-apps/noctalia ~amd64" > /etc/portage/package.accept_keywords/noctalia
 
     # Install selected Wayland compositor
     _install_noctalia_compositor "${compositor}"
 
-    # Install Noctalia Shell itself (pulls in noctalia-qs automatically)
-    # --autounmask-write --autounmask-continue: GURU deps may need extra ~amd64
-    try "Installing noctalia-shell" emerge --quiet --autounmask-write --autounmask-continue gui-apps/noctalia-shell
-
-    # Install optional runtime dependencies for Noctalia Shell
-    try "Installing Noctalia extras" emerge --quiet \
-        app-misc/cliphist \
-        gui-apps/wlsunset \
-        media-sound/cava
+    # Version 5 is a program of its own, no longer a configuration for quickshell, and the
+    # package lost "-shell" in its name. Clipboard history and night light are built in.
+    # keep-keywords=n: its dependencies in ::gentoo need ~amd64 as well (dev-cpp/sdbus-c++
+    # for 5.8), and without that option emerge only says so and stops.
+    try "Installing Noctalia" emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n gui-apps/noctalia
 
     # Configure compositor to launch Noctalia Shell
     _configure_noctalia_autostart "${compositor}"
@@ -584,12 +583,12 @@ _install_noctalia_compositor() {
             mkdir -p /etc/portage/package.unmask
             grep -qxF "gui-wm/hyprland" /etc/portage/package.unmask/hyprland 2>/dev/null || \
                 echo "gui-wm/hyprland" >> /etc/portage/package.unmask/hyprland
-            try "Installing Hyprland" emerge --quiet --autounmask-write --autounmask-continue gui-wm/hyprland
+            try "Installing Hyprland" emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n gui-wm/hyprland
             ;;
         niri)
             mkdir -p /etc/portage/package.accept_keywords
-            echo "gui-wm/niri ~amd64" >> /etc/portage/package.accept_keywords/noctalia-shell
-            try "Installing Niri" emerge --quiet --autounmask-write --autounmask-continue gui-wm/niri
+            echo "gui-wm/niri ~amd64" > /etc/portage/package.accept_keywords/niri
+            try "Installing Niri" emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n gui-wm/niri
             ;;
         sway)
             try "Installing Sway" emerge --quiet gui-wm/sway
@@ -600,19 +599,27 @@ _install_noctalia_compositor() {
     esac
 }
 
+# _add_line <file> <line> — Once: with two of them the shell would be started twice
+_add_line() {
+    if grep -xF -- "$2" "$1" >/dev/null 2>&1; then return 0; fi
+    # A last line without its end would swallow ours
+    if [[ -n "$(tail -c 1 "$1")" ]]; then echo >> "$1"; fi
+    echo "$2" >> "$1"
+}
+
 # _configure_noctalia_autostart — Configure compositor to start Noctalia Shell
 _configure_noctalia_autostart() {
     local compositor="$1"
 
     # Create config for all users via skel
-    local skel="/etc/skel"
+    local skel="${SKEL_DIR:-/etc/skel}"
 
     case "${compositor}" in
         hyprland)
             local conf_dir="${skel}/.config/hypr"
             mkdir -p "${conf_dir}"
             if [[ -f "${conf_dir}/hyprland.conf" ]]; then
-                echo 'exec-once = qs -c noctalia-shell' >> "${conf_dir}/hyprland.conf"
+                _add_line "${conf_dir}/hyprland.conf" 'exec-once = noctalia'
             else
                 local kb_layout="${KEYMAP:-us}"
                 cat > "${conf_dir}/hyprland.conf" << HYPREOF
@@ -664,7 +671,7 @@ input {
 
 # Autostart
 exec-once = dbus-update-activation-environment --systemd --all
-exec-once = qs -c noctalia-shell
+exec-once = noctalia
 
 # Basic keybindings
 \$mod = SUPER
@@ -689,15 +696,15 @@ bind = \$mod SHIFT, 4, movetoworkspace, 4
 bind = \$mod SHIFT, 5, movetoworkspace, 5
 
 # Noctalia IPC keybindings
-\$ipc = qs -c noctalia-shell ipc call
-bind = \$mod, SPACE, exec, \$ipc launcher toggle
-bind = \$mod, S, exec, \$ipc controlCenter toggle
-bind = \$mod, comma, exec, \$ipc settings toggle
-bindel = , XF86AudioRaiseVolume, exec, \$ipc volume increase
-bindel = , XF86AudioLowerVolume, exec, \$ipc volume decrease
-bindl = , XF86AudioMute, exec, \$ipc volume muteOutput
-bindel = , XF86MonBrightnessUp, exec, \$ipc brightness increase
-bindel = , XF86MonBrightnessDown, exec, \$ipc brightness decrease
+\$ipc = noctalia msg
+bind = \$mod, SPACE, exec, \$ipc panel-toggle launcher
+bind = \$mod, S, exec, \$ipc panel-toggle control-center
+bind = \$mod, comma, exec, \$ipc settings-toggle
+bindel = , XF86AudioRaiseVolume, exec, \$ipc volume-up
+bindel = , XF86AudioLowerVolume, exec, \$ipc volume-down
+bindl = , XF86AudioMute, exec, \$ipc volume-mute
+bindel = , XF86MonBrightnessUp, exec, \$ipc brightness-up
+bindel = , XF86MonBrightnessDown, exec, \$ipc brightness-down
 HYPREOF
             fi
             ;;
@@ -705,7 +712,7 @@ HYPREOF
             local conf_dir="${skel}/.config/niri"
             mkdir -p "${conf_dir}"
             if [[ -f "${conf_dir}/config.kdl" ]]; then
-                echo 'spawn-at-startup "qs" "-c" "noctalia-shell"' >> "${conf_dir}/config.kdl"
+                _add_line "${conf_dir}/config.kdl" 'spawn-at-startup "noctalia"'
             else
                 local kb_layout="${KEYMAP:-us}"
                 cat > "${conf_dir}/config.kdl" << NIRIEOF
@@ -720,7 +727,7 @@ environment {
 
 // Autostart
 spawn-at-startup "dbus-update-activation-environment" "--systemd" "--all"
-spawn-at-startup "qs" "-c" "noctalia-shell"
+spawn-at-startup "noctalia"
 
 // Input
 input {
@@ -793,7 +800,7 @@ window-rule {
 
 // Noctalia Shell layer rules
 layer-rule {
-    match namespace="^noctalia-overview*"
+    match namespace="^noctalia-backdrop"
     place-within-backdrop true
 }
 
@@ -820,9 +827,9 @@ binds {
     Mod+Return { spawn "konsole"; }
 
     // Noctalia IPC keybindings
-    Mod+Space { spawn-sh "qs -c noctalia-shell ipc call launcher toggle"; }
-    Mod+S { spawn-sh "qs -c noctalia-shell ipc call controlCenter toggle"; }
-    Mod+Comma { spawn-sh "qs -c noctalia-shell ipc call settings toggle"; }
+    Mod+Space { spawn-sh "noctalia msg panel-toggle launcher"; }
+    Mod+S { spawn-sh "noctalia msg panel-toggle control-center"; }
+    Mod+Comma { spawn-sh "noctalia msg settings-toggle"; }
 
     // Window management
     Mod+Q repeat=false { close-window; }
@@ -909,13 +916,13 @@ binds {
     Alt+Print { screenshot-window; }
 
     // Volume (PipeWire / WirePlumber)
-    XF86AudioRaiseVolume allow-when-locked=true { spawn-sh "qs -c noctalia-shell ipc call volume increase"; }
-    XF86AudioLowerVolume allow-when-locked=true { spawn-sh "qs -c noctalia-shell ipc call volume decrease"; }
-    XF86AudioMute        allow-when-locked=true { spawn-sh "qs -c noctalia-shell ipc call volume muteOutput"; }
+    XF86AudioRaiseVolume allow-when-locked=true { spawn-sh "noctalia msg volume-up"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn-sh "noctalia msg volume-down"; }
+    XF86AudioMute        allow-when-locked=true { spawn-sh "noctalia msg volume-mute"; }
 
     // Brightness
-    XF86MonBrightnessUp   allow-when-locked=true { spawn-sh "qs -c noctalia-shell ipc call brightness increase"; }
-    XF86MonBrightnessDown allow-when-locked=true { spawn-sh "qs -c noctalia-shell ipc call brightness decrease"; }
+    XF86MonBrightnessUp   allow-when-locked=true { spawn-sh "noctalia msg brightness-up"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn-sh "noctalia msg brightness-down"; }
 
     // Keyboard shortcuts inhibitor escape hatch
     Mod+Escape allow-inhibiting=false { toggle-keyboard-shortcuts-inhibit; }
@@ -940,7 +947,7 @@ ELECTRON_OZONE_PLATFORM_HINT=auto
 XDG_CURRENT_DESKTOP=sway
 ENVEOF
             if [[ -f "${conf_dir}/config" ]]; then
-                echo 'exec qs -c noctalia-shell' >> "${conf_dir}/config"
+                _add_line "${conf_dir}/config" 'exec noctalia'
             else
                 local kb_layout="${KEYMAP:-us}"
                 cat > "${conf_dir}/config" << SWAYEOF
@@ -952,7 +959,7 @@ ENVEOF
 # ---------------------------------------------------------
 set \$mod Mod4
 set \$term konsole
-set \$ipc qs -c noctalia-shell ipc call
+set \$ipc noctalia msg
 
 # ---------------------------------------------------------
 # Output (monitor) configuration
@@ -1012,7 +1019,7 @@ client.urgent          #900000 #900000 #ffffff #900000  #900000
 # Autostart
 # ---------------------------------------------------------
 exec dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP
-exec qs -c noctalia-shell
+exec noctalia
 
 # ---------------------------------------------------------
 # Key bindings — basics
@@ -1118,18 +1125,18 @@ bindsym \$mod+r mode "resize"
 # ---------------------------------------------------------
 # Key bindings — Noctalia IPC
 # ---------------------------------------------------------
-bindsym \$mod+space exec \$ipc launcher toggle
-bindsym \$mod+Shift+s exec \$ipc controlCenter toggle
-bindsym \$mod+comma exec \$ipc settings toggle
+bindsym \$mod+space exec \$ipc panel-toggle launcher
+bindsym \$mod+Shift+s exec \$ipc panel-toggle control-center
+bindsym \$mod+comma exec \$ipc settings-toggle
 
 # ---------------------------------------------------------
 # Key bindings — media / hardware keys
 # ---------------------------------------------------------
-bindsym --locked XF86AudioRaiseVolume exec \$ipc volume increase
-bindsym --locked XF86AudioLowerVolume exec \$ipc volume decrease
-bindsym --locked XF86AudioMute exec \$ipc volume muteOutput
-bindsym --locked XF86MonBrightnessUp exec \$ipc brightness increase
-bindsym --locked XF86MonBrightnessDown exec \$ipc brightness decrease
+bindsym --locked XF86AudioRaiseVolume exec \$ipc volume-up
+bindsym --locked XF86AudioLowerVolume exec \$ipc volume-down
+bindsym --locked XF86AudioMute exec \$ipc volume-mute
+bindsym --locked XF86MonBrightnessUp exec \$ipc brightness-up
+bindsym --locked XF86MonBrightnessDown exec \$ipc brightness-down
 
 bindsym --locked XF86AudioPlay exec playerctl play-pause
 bindsym --locked XF86AudioNext exec playerctl next
@@ -1158,6 +1165,9 @@ SWAYEOF
 
         # Create Noctalia config dir with correct ownership
         mkdir -p "${user_home}/.config/noctalia/plugins"
+        # .config itself as well: made here it belonged to root, and no program of the
+        # user could save its settings there
+        chown "${USERNAME}:${USERNAME}" "${user_home}/.config"
         chown -R "${USERNAME}:${USERNAME}" "${user_home}/.config/noctalia"
 
         case "${compositor}" in
