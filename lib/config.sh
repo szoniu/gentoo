@@ -339,6 +339,13 @@ validate_config() {
         errors+=("SWAP_TYPE=${SWAP_TYPE} requires SWAP_SIZE_MIB > 0")
     fi
 
+    # With --resume it is on the disk already, and the wizard could not change it
+    if [[ "${FILESYSTEM:-}" == "btrfs" && "${MODE:-}" != "resume" ]]; then
+        local layout
+        layout=$(btrfs_layout_problem "${BTRFS_SUBVOLUMES-${BTRFS_DEFAULT_SUBVOLUMES}}")
+        if [[ -n "${layout}" ]]; then errors+=("BTRFS_SUBVOLUMES='${BTRFS_SUBVOLUMES}' — ${layout}"); fi
+    fi
+
     if [[ "${PARTITION_SCHEME:-}" == "dual-boot" ]] && \
        [[ -z "${ESP_PARTITION:-}" ]]; then
         errors+=("PARTITION_SCHEME=dual-boot requires ESP_PARTITION to be set")

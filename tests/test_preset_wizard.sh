@@ -275,6 +275,72 @@ _inferred() {
 }
 assert_eq "wznowienie, fstab bez subvol=: układ jawnie pusty" "[]" "$(_inferred noatime)"
 
+# Układ, z którym montowanie padało zaraz po mkfs, na skasowanym dysku (gentoo#11, #16)
+# _problem <układ> <oczekiwany powód> — ten powód, a gdy żadnego nie ma być, wszystko, co powiedziano
+_problem() { local said; said=$(btrfs_layout_problem "$1"); if [[ -n "$2" && "${said}" == *"$2"* ]]; then echo "$2"; else echo "${said}"; fi; }
+while IFS='|' read -r _layout _why; do
+    assert_eq "układ '${_layout}': ${_why:-dobry}" "${_why}" "$(_problem "${_layout}" "${_why}")"
+done <<'UKLADY'
+root:/:home:/home|the root has to be @:/
+@home:/home|the root is missing
+@:/:@home|every subvolume needs a mount point
+yes|every subvolume needs a mount point
+@:/:@home:|every subvolume needs a mount point
+@:/home|the root has to be @:/
+@:/:@home:home|is not a mount point
+@:/:@x:/srv/../etc|is not a mount point
+@:/::/srv|cannot be the name
+@:/:a,b:/srv|cannot be the name
+@:/:.:/srv|cannot be the name
+@:/:..:/srv|cannot be the name
+@:/:@tmp:/tmp|belongs to the system
+@:/:@home:/home:@*:/srv|
+@:/:@pl:/home/użytkownik:@cxx:/srv/c++:@home:/home/|/home has to come before
+@:/:@home:/home/:@pl:/home/użytkownik:@cxx:/srv/c++|
+@:/:@x:/my files|is not a mount point
+@:/:@x:/srv//a|is not a mount point
+@:/:@e:/etc/|belongs to the system
+@:/:@home:/home:@home:/srv|twice
+@:/:@home:/home:@h2:/home|twice
+@:/:@docs:/home/docs:@home:/home|/home has to come before
+@:/:@etc:/etc|belongs to the system
+@:/:@grub:/boot/grub|belongs to the system
+@:/:@home:/home:@docs:/home/docs|
+@:/:my data:/srv|
+@:/|
+|
+UKLADY
+assert_eq "domyślny układ jest dobry" "" "$(btrfs_layout_problem "${BTRFS_DEFAULT_SUBVOLUMES}")"
+# --install omija kreator i jego podsumowanie
+_disks_phase() {
+    (
+        FILESYSTEM="${2:-btrfs}" BTRFS_SUBVOLUMES="$1" DRY_RUN=0 TARGET_DISK=/dev/zz-nonexistent-test
+        _refuse_used_root() { :; }; _confirm_over_finished() { :; }; checkpoint_migrate_to_target() { :; }; _save_config_to_target() { :; }; checkpoint_set() { :; }; checkpoint_reached() { return 1; }
+        disk_execute_plan() { echo "FORMAT"; }; mount_filesystems() { echo "MOUNT"; }; einfo() { :; }
+        source "${TUI_DIR}/progress.sh"
+        _refuse_used_root() { :; }; _confirm_over_finished() { :; }; _save_config_to_target() { :; }
+        _KEEP_DISK="${KEEP:-0}"; "${PHASE_RUNNER}" disks "Disk operations"
+    ) 2>&1 | grep -oE 'FORMAT|MOUNT|Nothing was changed' | paste -sd' ' -
+}
+PHASE_RUNNER=$(awk '/^[a-z_]+\(\) \{/ { f=$1 } /^        disks\)/ { sub(/\(\)/, "", f); print f; exit }' "${TUI_DIR}/progress.sh")
+assert_eq "zły układ zatrzymuje, zanim ruszy dysk" "Nothing was changed" "$(_disks_phase "root:/")"
+assert_eq "dobry idzie dalej" "FORMAT MOUNT" "$(_disks_phase "@:/")"
+assert_eq "wznowienie: układ jest już na dysku, więc tylko montowanie" "MOUNT" "$(KEEP=1 _disks_phase "@:/:@tmp:/tmp")"
+assert_eq "przy ext4 układ nie ma znaczenia" "FORMAT MOUNT" "$(_disks_phase "root:/" ext4)"
+
+# _custom <odpowiedź na „Use these defaults?”> <kolejne wpisane układy...> — układ i okna z powodem
+_custom() {
+    (
+        FILESYSTEM=btrfs PARTITION_SCHEME=auto; unset BTRFS_SUBVOLUMES; yn="$1"; shift; printf '%s\n' "$@" > "${TEST_TMPDIR}/wpisy"; : > "${TEST_TMPDIR}/okna"
+        dialog_radiolist() { echo btrfs; }; dialog_yesno() { return "${yn}"; }; dialog_msgbox() { echo "$1" >> "${TEST_TMPDIR}/okna"; }
+        dialog_inputbox() { head -1 "${TEST_TMPDIR}/wpisy"; sed -i 1d "${TEST_TMPDIR}/wpisy"; }
+        source "${TUI_DIR}/filesystem_select.sh"; rc=0; screen_filesystem_select >/dev/null 2>&1 || rc=$?
+        echo "${rc} ${BTRFS_SUBVOLUMES} okna=$(grep -c . "${TEST_TMPDIR}/okna")"
+    )
+}
+assert_eq "własny układ: powód i pytanie jeszcze raz" "0 @:/:@srv:/srv okna=2" "$(_custom 1 "root:/" "@:/:@srv" "@:/:@srv:/srv")"
+assert_eq "Esc cofa, a nie znaczy No" "${TUI_BACK} ${BTRFS_DEFAULT_SUBVOLUMES} okna=0" "$(_custom 255 "@:/")"
+
 # Drugi przebieg w tej samej sesji: root jest już zamontowany, a plik
 # konfiguracji kreatora nadal mówi o pustym układzie.
 _remounted() {
