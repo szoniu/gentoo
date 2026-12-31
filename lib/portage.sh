@@ -510,6 +510,12 @@ install_noctalia_shell() {
     local compositor="${NOCTALIA_COMPOSITOR:-hyprland}"
     einfo "Installing Noctalia Shell with ${compositor}..."
 
+    # It is only there. The wizard switches GURU on, a config file may not
+    if [[ "${ENABLE_GURU:-no}" != "yes" ]]; then
+        ENABLE_GURU=yes
+        setup_guru_repository
+    fi
+
     # Accept ~amd64 for all GURU packages (Noctalia, niri and their dependencies)
     mkdir -p /etc/portage/package.accept_keywords
     echo "*/*::guru ~amd64" > /etc/portage/package.accept_keywords/guru
