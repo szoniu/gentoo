@@ -113,8 +113,8 @@ _sbat() {
       _rebuild_grub_with_sbat /keys ) 3>&1 >/dev/null 2>&1 | cut -d, -f1-2
 }
 assert_eq "the level is that of the installed GRUB" "grub,6" "$(_sbat "grub,6,Free Software Foundation,grub,2.16,x")"
-assert_eq "…or the old one, when it does not say, and not in silence" "grub,4 said" \
-    "$(ewarn() { [[ "$*" != *"SBAT level"* ]] || echo said > "${T}/said"; }; _sbat "" | tr '\n' ' '; cat "${T}/said")"
+assert_eq "…or the old one, when it does not say, and the last window tells" "grub,4 1" \
+    "$(export SKIPPED_LOG="${T}/said"; _sbat "" | tr '\n' ' '; grep -c 'SBAT' "${T}/said")"
 
 # With Secure Boot on, no module comes from the disk. These are the ones that grub.cfg of a
 # real installation loads, with a theme and an entry of Windows (GRUB 2.16).

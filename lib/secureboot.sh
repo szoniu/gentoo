@@ -133,6 +133,9 @@ _rebuild_grub_with_sbat() {
     work=$(mktemp -d "${TMPDIR:-/tmp}/gentoo-grub.XXXXXX")
     if [[ ! -s "${sbat_csv}" ]]; then
         ewarn "This GRUB does not say its SBAT level, so it gets 4. A newer shim may refuse to start it: then switch Secure Boot off"
+        # Shown again in the last window
+        { printf '%s\t%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" \
+            "SBAT level of GRUB for Secure Boot: if it does not start, switch Secure Boot off" >> "${SKIPPED_LOG:-/dev/null}"; } 2>/dev/null || true
         sbat_csv="${work}/sbat.csv"
         cat > "${sbat_csv}" << 'SBATEOF'
 sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md
