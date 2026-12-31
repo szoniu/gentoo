@@ -498,24 +498,21 @@ _device_in_use() {
 
 # _sync_esp <directory> <phase> — To the disk with what the phase has written to the ESP
 #
-# Fails when the device refuses: the boot loader may be incomplete then, and nobody was told.
-# A sync that knows no -f is no error.
+# Stops when the device refuses: the boot loader may be incomplete. Going on ended with a system
+# that does not start and with the checkpoint `finalize`, after which --resume does nothing.
+# "I/O error" is what musl calls it. A sync that knows no -f is no error.
 _sync_esp() {
     local why
-    if why=$(sync -f "$1" 2>&1); then return 0; fi
+    if why=$(LC_ALL=C sync -f "$1" 2>&1); then return 0; fi
     sync
-    if [[ "${why}" != *"nput/output error"* && "${why}" != *"o space left"* && "${why}" != *"ead-only file system"* ]]; then return 0; fi
-    ewarn "The EFI partition could not be written (${why##*: }). The boot loader on it may be incomplete — check the disk before rebooting"
-    { printf '%s\t%s\tcmd: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo '?')" \
-        "Writing the EFI partition (phase $2)" "sync -f $1" >> "${SKIPPED_LOG}"; } 2>/dev/null || true
-    return 1
+    if [[ "${why}" != *"nput/output error"* && "${why}" != *"I/O error"* && "${why}" != *"o space left"* && "${why}" != *"ead-only file system"* ]]; then return 0; fi
+    die "The EFI partition could not be written in the phase \"$2\" (${why##*: }), so the boot loader on it may be incomplete. What is installed so far is kept. Check the disk, then run ./install.sh --resume: it repeats this phase."
 }
 
 # checkpoint_set — Mark a phase as completed
 checkpoint_set() {
     local name="$1"
     local meta="${2:-}"
-    local esp_failed=0
     mkdir -p "${CHECKPOINT_DIR}"
     # What the checkpoint stands for goes to the disk first. After a power cut the
     # checkpoint could be there while files of its phase were still empty, and
@@ -527,11 +524,9 @@ checkpoint_set() {
             [[ -d "${esp}" ]] || continue
             # /efi outside the chroot is that of the system the installer was started from
             if [[ "${esp}" == /efi && "${_IN_CHROOT:-0}" != "1" ]]; then sync -f "${esp}" 2>/dev/null || true; continue; fi
-            if ! _sync_esp "${esp}" "${name}"; then esp_failed=1; fi
+            _sync_esp "${esp}" "${name}"
         done
     fi
-    # The phase that writes there is not done: --resume has to repeat it
-    if [[ ${esp_failed} -eq 1 && ( "${name}" == "bootloader" || "${name}" == "secureboot" ) ]]; then return 0; fi
     # Optional metadata is stored as the checkpoint file's content so a later
     # resume can tell *what* was done, not just *that* it was done (e.g. which
     # kernel type was built — see checkpoint_validate "kernel").
