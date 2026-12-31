@@ -41,6 +41,11 @@ done
 printf 'bind = SUPER, Q, killactive' > "${T}/open-end"; _add_line "${T}/open-end" "exec-once = noctalia"
 assert_eq "a file that does not end its last line" "bind = SUPER, Q, killactive|exec-once = noctalia" "$(paste -sd'|' "${T}/open-end")"
 
+echo "=== The account that is there already ==="
+assert_eq ".config is the user's, or Plasma could save nothing in it" ".config .config/niri .config/noctalia" \
+    "$( id() { :; }; getent() { echo "jan:x:1000:1000::${T}/home:/bin/bash"; }; chown() { echo "${*: -1}" >&3; }
+        USERNAME=jan; { _configure_noctalia_autostart niri 3>&1 >/dev/null 2>&1; } | sed "s|^${T}/home/||" | sort | paste -sd' ' -)"
+
 echo "=== The package ==="
 ( try() { shift; echo "$*" >> "${T}/calls"; }; mkdir() { :; }; _install_noctalia_compositor() { :; }; _configure_noctalia_autostart() { echo "configure $1" >> "${T}/calls"; }
   eval "$(declare -f install_noctalia_shell | sed "s|/etc/portage|${T}|g")"

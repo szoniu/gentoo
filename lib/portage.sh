@@ -1130,6 +1130,9 @@ SWAYEOF
 
         # Create Noctalia config dir with correct ownership
         mkdir -p "${user_home}/.config/noctalia/plugins"
+        # .config itself as well: made here it belonged to root, and no program of the
+        # user could save its settings there
+        chown "${USERNAME}:${USERNAME}" "${user_home}/.config"
         chown -R "${USERNAME}:${USERNAME}" "${user_home}/.config/noctalia"
 
         case "${compositor}" in
