@@ -845,7 +845,7 @@ disk_execute_plan() {
 
 # --- Mount/unmount ---
 
-# _keep_mounts_here — What is mounted below the target stays out of other namespaces
+# _keep_mounts_here [r] — What is mounted below the target stays out of other namespaces
 #
 # systemd shares all mounts, and every service with a namespace of its own (udev,
 # NetworkManager and some twenty more) gets a copy. The copies of /dev and /sys were
@@ -853,7 +853,7 @@ disk_execute_plan() {
 # (void#56, seen with the installer of Slackware on a live medium of Fedora 45). Before
 # anything is mounted below.
 _keep_mounts_here() {
-    mount --make-private "${MOUNTPOINT}" 2>/dev/null || ewarn "Other programs of the live medium can keep the disk busy"
+    mount "--make-${1:-}private" "${MOUNTPOINT}" 2>/dev/null || ewarn "Other programs of the live medium can keep the disk busy"
 }
 
 # mount_filesystems — Mount root, ESP, and btrfs subvolumes
@@ -889,6 +889,8 @@ mount_filesystems() {
     # Skip root mount if already mounted (e.g. after resume with stale mounts)
     if mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
         einfo "Root filesystem already mounted at ${MOUNTPOINT}"
+        # By somebody else, with what is below it
+        _keep_mounts_here r
     else
         local fs="${FILESYSTEM:-ext4}"
 

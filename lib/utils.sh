@@ -343,15 +343,15 @@ ensure_dns() {
         ewarn "Cannot write ${RESOLV_CONF:-/etc/resolv.conf}"
 }
 
-# has_network — ping first, then HTTPS: many networks drop ICMP, and virtual machines too
+# has_network — Check basic network connectivity
+#
+# Ping is dropped in many networks. So port 443 of the server the installation needs: without
+# curl, which a live medium may not have, and without TLS, which fails when the clock is wrong.
+# The clock is set after this.
 has_network() {
     ping -c 1 -W 3 gentoo.org &>/dev/null && return 0
     ping -c 1 -W 3 google.com &>/dev/null && return 0
-    if command -v curl &>/dev/null; then
-        curl -fsSL --max-time 5 -o /dev/null https://distfiles.gentoo.org/ &>/dev/null
-    else
-        wget -q -T 5 -O /dev/null https://distfiles.gentoo.org/ &>/dev/null
-    fi
+    timeout 8 bash -c 'exec 3<>/dev/tcp/distfiles.gentoo.org/443' &>/dev/null
 }
 
 # mount_untouched <partition> <fstype> <dir> [option] — Look at a filesystem of
@@ -496,10 +496,26 @@ _device_in_use() {
     compgen -G "${sys}/fs/btrfs/*/devices/${name}" >/dev/null || compgen -G "${sys}/class/block/${name}/holders/*" >/dev/null
 }
 
+# _sync_esp <directory> <phase> — To the disk with what the phase has written to the ESP
+#
+# Fails when the device refuses: the boot loader may be incomplete then, and nobody was told.
+# A sync that knows no -f is no error.
+_sync_esp() {
+    local why
+    if why=$(sync -f "$1" 2>&1); then return 0; fi
+    sync
+    if [[ "${why}" != *"nput/output error"* && "${why}" != *"o space left"* && "${why}" != *"ead-only file system"* ]]; then return 0; fi
+    ewarn "The EFI partition could not be written (${why##*: }). The boot loader on it may be incomplete — check the disk before rebooting"
+    { printf '%s\t%s\tcmd: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo '?')" \
+        "Writing the EFI partition (phase $2)" "sync -f $1" >> "${SKIPPED_LOG}"; } 2>/dev/null || true
+    return 1
+}
+
 # checkpoint_set — Mark a phase as completed
 checkpoint_set() {
     local name="$1"
     local meta="${2:-}"
+    local esp_failed=0
     mkdir -p "${CHECKPOINT_DIR}"
     # What the checkpoint stands for goes to the disk first. After a power cut the
     # checkpoint could be there while files of its phase were still empty, and
@@ -508,9 +524,14 @@ checkpoint_set() {
         sync -f "${CHECKPOINT_DIR}" 2>/dev/null || sync
         local esp
         for esp in "${MOUNTPOINT}/efi" /efi; do
-            if [[ -d "${esp}" ]]; then sync -f "${esp}" 2>/dev/null || true; fi
+            [[ -d "${esp}" ]] || continue
+            # /efi outside the chroot is that of the system the installer was started from
+            if [[ "${esp}" == /efi && "${_IN_CHROOT:-0}" != "1" ]]; then sync -f "${esp}" 2>/dev/null || true; continue; fi
+            if ! _sync_esp "${esp}" "${name}"; then esp_failed=1; fi
         done
     fi
+    # The phase that writes there is not done: --resume has to repeat it
+    if [[ ${esp_failed} -eq 1 && ( "${name}" == "bootloader" || "${name}" == "secureboot" ) ]]; then return 0; fi
     # Optional metadata is stored as the checkpoint file's content so a later
     # resume can tell *what* was done, not just *that* it was done (e.g. which
     # kernel type was built — see checkpoint_validate "kernel").
