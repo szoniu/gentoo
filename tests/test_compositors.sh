@@ -88,10 +88,10 @@ _give() { # <home>
 }
 L="${T}/linked"
 mkdir -p "${L}1" "${L}1.dotfiles"; ln -s "${L}1.dotfiles" "${L}1/.config"; _give "${L}1"
-assert_eq "~/.config is a link: nothing is written there, nothing changes hands" "0 link " \
+assert_eq ".config is a link: nothing is written there, nothing changes hands" "0 link " \
     "$(find "${L}1.dotfiles" -mindepth 1 | wc -l) $([[ -L "${L}1/.config" ]] && echo link) $(cat "${L}1.chown" 2>/dev/null)"
 mkdir -p "${L}2/.config" "${L}2.dotfiles"; ln -s "${L}2.dotfiles" "${L}2/.config/niri"; _give "${L}2"
-assert_eq "~/.config/niri is a link: left alone, and Waybar still gets its file" "0 link yes jan:jan .config|-R jan:jan .config/waybar" \
+assert_eq ".config/niri is a link: left alone, and Waybar still gets its file" "0 link yes jan:jan .config|-R jan:jan .config/waybar" \
     "$(find "${L}2.dotfiles" -mindepth 1 | wc -l) $([[ -L "${L}2/.config/niri" ]] && echo link) $([[ -s "${L}2/.config/waybar/config.jsonc" ]] && echo yes) $(paste -sd'|' "${L}2.chown")"
 mkdir -p "${L}3/.config/niri"; ln -s "${L}3.dotfiles/config.kdl" "${L}3/.config/niri/config.kdl"; _give "${L}3"
 assert_eq "the file is a link to what is not there yet: it stays a link" "link" \
