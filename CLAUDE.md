@@ -129,7 +129,7 @@ instrukcje). Gdy nie przechodzi — przepisuje `make.conf` na `native` → `x86-
 
 Systemd ma `timesyncd` w bazie — działa od pierwszego boota. OpenRC nie ma nic — bez time-syncu pierwszy `emerge --sync` po reboocie umie paść na SSL handshake jeśli zegar dryfnął. `system_finalize()` w `lib/system.sh`:
 
-- Tylko dla OpenRC: instaluje `net-misc/chrony`, `rc-update add chronyd default`, `rc-update add swclock boot` (load saved time przed chronyd discipline)
+- Tylko dla OpenRC: instaluje `net-misc/chrony`, `rc-update add chronyd default`. Bez `swclock`: cofa on dobry czas z zegara sprzętowego do ostatniego zamknięcia, a przy pierwszym starcie do daty stage3, i bez sieci tak zostaje (`_setup_openrc_clock`)
 - Dla systemd: nic — timesyncd wystarczy
 
 ### Polityka pamięci dla emerge (`portage.sh` `generate_make_conf`)

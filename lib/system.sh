@@ -327,14 +327,7 @@ system_finalize() {
         fi
     fi
 
-    # NTP time sync. Systemd ships timesyncd as part of base; OpenRC ships
-    # nothing — first emerge --sync after a bad clock fails SSL handshake.
-    if [[ "${INIT_SYSTEM:-systemd}" == "openrc" ]]; then
-        try "Installing chrony" emerge --quiet net-misc/chrony
-        try "Enabling chronyd" rc-update add chronyd default
-        # Pull initial offset on boot before chronyd starts disciplining
-        rc-update add swclock boot 2>/dev/null || true
-    fi
+    _setup_openrc_clock
 
     # Enable default systemd services
     if [[ "${INIT_SYSTEM:-systemd}" == "systemd" ]]; then
@@ -551,4 +544,14 @@ T2EOF
     # finished system that the next run formats. See _do_chroot_phases.
 
     einfo "System finalization complete"
+}
+
+# _setup_openrc_clock — systemd has timesyncd in its base, OpenRC nothing, and with a bad
+# clock the first emerge --sync ends on TLS. No swclock: it is for machines without a
+# hardware clock. Here it would take the time read from that clock back to the last
+# shutdown (on the first start to the day the stage3 was made), and offline it stays so.
+_setup_openrc_clock() {
+    if [[ "${INIT_SYSTEM:-systemd}" != "openrc" ]]; then return 0; fi
+    try "Installing chrony" emerge --quiet net-misc/chrony
+    try "Enabling chronyd" rc-update add chronyd default
 }
