@@ -925,7 +925,8 @@ _infer_surface_from_overlay() {
     local mp="$1"
 
     if [[ -f "${mp}/etc/portage/repos.conf/linux-surface.conf" ]] || \
-       [[ -d "${mp}/var/db/repos/linux-surface" ]]; then
+       [[ -d "${mp}/var/db/repos/linux-surface" ]] || \
+       grep -rqsF '[linux-surface]' "${mp}/etc/portage/repos.conf"; then
         SURFACE_DETECTED=1
         export SURFACE_DETECTED
     fi
@@ -1005,7 +1006,8 @@ _infer_grub_theme() {
 _infer_from_guru_noctalia() {
     local mp="$1"
 
-    if [[ -f "${mp}/etc/portage/repos.conf/guru.conf" ]]; then
+    if [[ -f "${mp}/etc/portage/repos.conf/guru.conf" ]] || \
+       grep -rqsF '[guru]' "${mp}/etc/portage/repos.conf"; then
         ENABLE_GURU="yes"
         export ENABLE_GURU
     fi
