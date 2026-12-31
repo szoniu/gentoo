@@ -35,10 +35,12 @@ assert_eq "ru: the Latin one first, or no password could be typed" "us,ru" "$(_l
 assert_eq "…and a way to switch" "1" "$(_write ru; grep -c 'grp:alt_shift_toggle' "${SYS_ROOT}/${X11}")"
 
 echo "=== Written by hand: where the letters are is a matter of the variant ==="
-for c in pl2:pl de:de fr:fr de-latin1-nodeadkeys:de fr_CH-latin1:"ch fr" sg-latin1:ch la-latin1:latam cz-qwertz:cz cz-lat2:"cz qwerty" \
+for c in pl2:pl de:de fr:fr de-latin1-nodeadkeys:"de nodeadkeys" fr_CH-latin1:"ch fr" sg-latin1:ch la-latin1:latam cz-qwertz:cz cz-qwerty:"cz qwerty" lt:"lt us" cz-lat2:us,cz sk-qwerty:us,sk \
          trq:tr trf:"tr f" us-acentos:"us intl" dvorak:"us dvorak" colemak:"us colemak" et:ee sr-cy:us,rs sr-latin:"rs latin"; do
     assert_eq "${c%%:*}" "${c#*:}" "$(_layout "${c%%:*}")"
 done
+assert_eq "starts as American, a key makes it Czech: the same on the desktop" "1" "$(_write cz-lat2; grep -c 'grp:alt_shift_toggle' "${SYS_ROOT}/${X11}")"
+assert_eq "letters that no layout has like that" "us us" "$(_layout sk-qwertz) $(_layout trf-fgGIod)"
 assert_eq "not known: the American one, not none" "us us" "$(_layout zz-klingon) $(_layout '')"
 
 echo "=== The console of the installed system ==="
@@ -52,6 +54,9 @@ _console() {
 assert_eq "systemd" "KEYMAP=de-latin1" "$(_console systemd de-latin1)"
 assert_eq "OpenRC" 'keymap="pl"' "$(_console openrc pl)"
 assert_eq "a name that is not there would be a failed service on every start" 'KEYMAP=us keymap="us"' "$(_console systemd br) $(_console openrc pll)"
+assert_eq "…and the login screen gets the same as the console" "us" \
+    "$( SYS_ROOT=$(mktemp -d "${T}/root.XXXXXX"); mkdir -p "${SYS_ROOT}/usr/share/keymaps" "${SYS_ROOT}/etc"; KEYMAP=br
+        { system_set_keymap; system_set_desktop_keymap; } >/dev/null 2>&1; sed -n 's/.*"XkbLayout" "\(.*\)"/\1/p' "${SYS_ROOT}/${X11}" )"
 
 echo "=== Plasma ==="
 assert_eq "OpenRC has no localed, so KDE is told by its own file" "LayoutList=pl" \
@@ -80,11 +85,14 @@ _now() {
 assert_eq "on the console: switched at once" "loadkeys de" "$(_now de /dev/tty1)"
 assert_eq "over SSH the characters come ready" "" "$(_now de /dev/pts/0)"
 assert_eq "it cannot be switched: said" "loadkeys de told" "$(_now de /dev/tty1 broken)"
-assert_eq "the login screen would stay American: so does the console" "" "$(_now zz-klingon /dev/tty1)"
+assert_eq "the login screen would be American: so is the console, also after another choice" "loadkeys us" "$(DESKTOP_TYPE=plasma _now zz-klingon /dev/tty1)"
+assert_eq "…no desktop: only the console counts" "loadkeys azerty" "$(DESKTOP_TYPE=none _now azerty /dev/tty1)"
+assert_eq "a preset without a keymap" "loadkeys us" "$(_now '' /dev/tty1)"
 assert_eq "a dry run leaves the console alone" "" "$(DRY_RUN=1 _now de /dev/tty1)"
-assert_eq "the wizard does it when the keymap is chosen, before the passwords" "pl" \
-    "$( source "${SCRIPT_DIR}/tui/locale_config.sh"; dialog_inputbox() { echo Europe/Warsaw; }; dialog_menu() { [[ "$1" == *Keymap* ]] && echo pl || echo pl_PL.UTF-8; }
-        _use_keymap_now() { echo "${KEYMAP}" >&3; }; screen_locale_config 3>&1 >/dev/null 2>&1 )"
+# On the screen with the passwords: a preset goes there past the one with the keymap
+assert_eq "the wizard does it before the first password" "switched asked" \
+    "$( source "${SCRIPT_DIR}/tui/user_config.sh"; dialog_passwordbox() { printf ' asked' >&3; return 1; }
+        _use_keymap_now() { printf switched >&3; }; screen_user_config 3>&1 >/dev/null 2>&1 || true )"
 
 echo "=== The phase does it ==="
 assert_eq "after the desktop, not before it" "desktop keymap" \

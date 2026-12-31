@@ -87,7 +87,7 @@ system_set_keymap() {
     # A name that kbd does not have is a failed service on every start
     if [[ -d "${root}/usr/share/keymaps" && -z "$(find "${root}/usr/share/keymaps" -name "${keymap}.map*" -print -quit)" ]]; then
         ewarn "There is no console keymap '${keymap}': the console gets the American one"
-        keymap=us
+        keymap=us KEYMAP=us    # the login screen too, it would be another one otherwise
     fi
     einfo "Setting keymap: ${keymap}"
 
