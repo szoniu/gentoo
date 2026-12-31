@@ -230,8 +230,14 @@ assert_eq "a dry run runs none" "0" "$(_go full "" "" root yes "${_H}" DRY_RUN=1
 assert_eq "…it says which" "1" "$(grep -c 'Would run hook: before_disks' "${T}/err" "${LOG_FILE}" | cut -d: -f2 | sort -rn | head -1)"
 printf '#!/bin/sh\nexit 3\n' > "${T}/hooks/before_install.sh"
 assert_contains "one that fails does not stop the installation" "FORMAT mount" "$(_go full "" "" root yes "${_H}")"
-printf '#!/bin/sh\necho "${MOUNTPOINT:-none} ${TARGET_DISK:-none}" >> "%s/trace"\n' "${T}" > "${T}/hooks/before_install.sh"
-assert_contains "it knows the disk and the mount point, as the example promises" "${MOUNTPOINT} /dev/x" "$(export TARGET_DISK; _go full "" "" root yes "${_H}")"
+# In a config file there is no "export", and a hook is a program of its own
+printf '#!/bin/sh\necho "at ${MOUNTPOINT:-none} ${TARGET_DISK:-none} ${ROOT_PASSWORD_HASH:-no-hash}" >> "%s/trace"\n' "${T}" > "${T}/hooks/before_disks.sh"
+assert_contains "it knows the settings and where the new system is, and no password hash" "at ${MOUNTPOINT} /dev/x no-hash" \
+    "$(export -n MOUNTPOINT TARGET_DISK; export ROOT_PASSWORD_HASH='$6$secret'; _go full "" "" root yes "${_H}")"
+# --install once more after a finished installation: the disk is still that of a whole system
+printf '#!/bin/sh\necho WIPED >> "%s/trace"\n' "${T}" > "${T}/hooks/before_disks.sh"
+assert_eq "not before somebody has typed ERASE" "0" "$(HAS="disks finalize" _go install "" "" root yes "${_H}" | grep -c WIPED || true)"
+assert_eq "…typed: it runs, once" "1" "$(HAS="disks finalize" _go install "" "" root yes TYPED=ERASE "${_H}" | grep -o WIPED | wc -l)"
 assert_eq "nothing in the installer stands where nobody calls it" "0" "$(grep -c 'run_pre_chroot' "${SCRIPT_DIR}"/{install.sh,CLAUDE.md,tui/progress.sh} | awk -F: '{ n += $2 } END { print n }')"
 
 echo ""

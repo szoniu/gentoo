@@ -481,7 +481,7 @@ Dostępne hooki: `before_install` i `after_install` (cała instalacja, przy każ
 Fazy przed chrootem: `preflight`, `disks`, `stage3_download`, `stage3_verify`, `stage3_extract`, `portage_preconfig`, `chroot`. W chroocie między innymi
 `portage_sync`, `world_update`, `users`, `kernel`, `bootloader`, `desktop`, `extras`, `finalize`.
 
-`before_disks` nie rusza przy `--resume`: dysk ma już instalację. Przy `--dry-run` żaden hook nie jest uruchamiany, tylko wymieniony. Błąd hooka nie zatrzymuje instalacji.
+`before_disks` nie rusza przy `--resume`: dysk ma już instalację. Przy `--dry-run` żaden hook nie jest uruchamiany, tylko wymieniony. Błąd hooka nie zatrzymuje instalacji. Dysk przygotowuj w `before_disks`, nie w `before_install`: tylko ten pierwszy czeka, aż padnie zgoda na skasowanie dysku. Hook zna ustawienia instalacji i `MOUNTPOINT`, hashy haseł nie dostaje.
 
 ## Opcje CLI
 
