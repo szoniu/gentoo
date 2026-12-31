@@ -127,7 +127,9 @@ instrukcje). Gdy nie przechodzi — przepisuje `make.conf` na `native` → `x86-
 
 ### Klawiatura ekranu logowania i pulpitu
 
-`KEYMAP` to nazwa mapy konsoli i do pulpitu nie dociera. `system_set_desktop_keymap` (`lib/system.sh`) po instalacji pulpitu pisze `/etc/X11/xorg.conf.d/00-keyboard.conf`: czyta go SDDM, a `systemd-localed` podaje go Plasmie i GNOME. Na OpenRC nie ma localed, więc Plasma dostaje `/etc/xdg/kxkbrc`. Nazwy konsoli i XKB się różnią (`uk` to `gb`, `jp106` to `jp`), dlatego zawsze przez `_xkb_layout` (`lib/utils.sh`). Przy cyrylicy pierwszy jest układ `us`, inaczej nie da się wpisać hasła.
+`KEYMAP` to nazwa mapy konsoli i do pulpitu nie dociera. `system_set_desktop_keymap` (`lib/system.sh`) po instalacji pulpitu pisze `/etc/X11/xorg.conf.d/00-keyboard.conf`: czyta go SDDM, a `systemd-localed` podaje go Plasmie i GNOME. Na OpenRC nie ma localed, więc Plasma dostaje `/etc/xdg/kxkbrc` (GNOME na OpenRC nie dostaje nic). Nazwy konsoli i XKB się różnią (`uk` to `gb`, `trf` to `tr` z wariantem `f`), dlatego zawsze przez `_xkb_keyboard` (`lib/utils.sh`). Przy cyrylicy pierwszy jest układ `us`, inaczej nie da się wpisać hasła.
+
+**Hasło ma być wpisywane tą samą klawiaturą co później na ekranie logowania**, więc kreator zaraz po wyborze mapy przełącza na nią konsolę (`_use_keymap_now`). Bez tego "y" i "z" na niemieckiej zamieniały się miejscami i nikt by się nie zalogował.
 
 ### Time sync (chrony OpenRC)
 

@@ -66,6 +66,7 @@ Tip: Run 'ls /usr/share/zoneinfo/' to see available zones." \
 
     KEYMAP="${keymap_choice}"
     export KEYMAP
+    _use_keymap_now
 
     einfo "Timezone: ${TIMEZONE}, Locale: ${LOCALE}, Keymap: ${KEYMAP}"
     return "${TUI_NEXT}"
