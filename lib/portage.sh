@@ -1524,7 +1524,7 @@ setup_rog_overlay() {
     # The name is "zGentoo": for "zgentoo" eselect says "not in repositories.xml" and
     # exits with 0. By its address when the list does not have it, so that a stale list
     # does not make asusctl impossible to install.
-    if eselect repository list 2>/dev/null | grep 'zGentoo' >/dev/null; then
+    if eselect repository list 2>/dev/null | grep -E '\] +zGentoo( |$)' >/dev/null; then
         try "Enabling zGentoo overlay" eselect repository enable zGentoo
     else
         try "Adding zGentoo overlay (git)" \

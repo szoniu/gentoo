@@ -49,7 +49,7 @@ _did() {
 echo "=== zGentoo, for ASUS ROG ==="
 export ENABLE_ASUSCTL=yes
 assert_eq "on the list: enabled under its own name" "0 sync zGentoo" "$(_did setup_rog_overlay)"
-assert_eq "not on the list: added by its address" "0 sync zGentoo" "$(LISTED=other _did setup_rog_overlay)"
+assert_eq "not on the list: added by its address" "0 sync zGentoo" "$(LISTED=my-zGentoo _did setup_rog_overlay)"
 
 echo "=== A package that is only in GURU ==="
 export ENABLE_SENSORS=yes ENABLE_GURU=no
@@ -62,6 +62,12 @@ mkdir -p "${T}/mp/var/db/repos/zGentoo" "${T}/mp/var/db/pkg/gnome-extra/iio-sens
 printf '%s\n' "sys-firmware/iptsd ~amd64" "app-misc/surface-control ~amd64" > "${T}/mp/etc/portage/package.accept_keywords/surface-tools"
 assert_eq "the tools for ROG, Surface and the sensors" "yes yes yes yes" \
     "$(unset ENABLE_ASUSCTL ENABLE_SENSORS; _infer_rog_from_overlay "${T}/mp"; _infer_surface_from_overlay "${T}/mp"; _infer_sensors_from_packages "${T}/mp"; echo "${ENABLE_ASUSCTL:-} ${ENABLE_IPTSD:-} ${ENABLE_SURFACE_CONTROL:-} ${ENABLE_SENSORS:-}")"
+
+mkdir -p "${T}/mp2/etc/portage/repos.conf" "${T}/mp2/etc/portage/package.accept_keywords"
+printf '[zGentoo]\nlocation = /var/db/repos/zGentoo\n' > "${T}/mp2/etc/portage/repos.conf/eselect-repo.conf"
+printf '%s\n' "=sys-firmware/iptsd-3.0.1 ~amd64" "app-misc/surface-control" > "${T}/mp2/etc/portage/package.accept_keywords/x"
+assert_eq "cut off before the first sync, keywords in any form" "yes yes yes" \
+    "$(unset ENABLE_ASUSCTL ENABLE_IPTSD ENABLE_SURFACE_CONTROL; _infer_rog_from_overlay "${T}/mp2"; _infer_surface_from_overlay "${T}/mp2"; echo "${ENABLE_ASUSCTL:-} ${ENABLE_IPTSD:-} ${ENABLE_SURFACE_CONTROL:-}")"
 
 echo ""
 echo "=== Results ==="

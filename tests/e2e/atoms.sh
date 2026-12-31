@@ -4,6 +4,9 @@
 # Gentoo moves and drops packages, and a name that is gone stops the installation after
 # hours of building (x11-misc/sddm, December 2026). Needs git and the network, about half a
 # minute: only the lists of files are fetched. Changes nothing outside its own directory.
+# It knows names and masks of whole packages, not versions, keywords or USE: that is
+# "emerge --pretend" in a real system. A package that is only in an overlay is listed, so that
+# you can see whether the installer switches that overlay on for it.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 T=$(mktemp -d); trap 'rm -rf "${T}"' EXIT
@@ -31,8 +34,11 @@ while IFS=$'\t' read -r atom where; do
     if grep -xF -- "${atom}" "${T}/masked" >/dev/null && ! grep -xF -- "${atom}" "${T}/elsewhere" >/dev/null; then
         echo "MASKED: ${atom} (${where})"; (( missing++ )) || true; continue
     fi
-    if grep -xF -- "${atom}" "${T}/have" >/dev/null; then continue; fi
-    moved=$(git -C "${T}/gentoo" grep -hE "^move ${atom//./\\.} " HEAD -- profiles/updates 2>/dev/null | tail -1) || moved=""
+    if grep -xF -- "${atom}" "${T}/have" >/dev/null; then
+        if ! grep -F -- "${atom}/" "${T}/gentoo.files" >/dev/null; then echo "only in $(grep -lF -- "${atom}/" "${T}"/*.files | sed -E 's|.*/(.*)\.files|\1|' | paste -sd, -): ${atom} (${where})"; fi
+        continue
+    fi
+    moved=$(git -C "${T}/gentoo" grep -hE "^move $(sed 's/[.+]/\\&/g' <<< "${atom}") " HEAD -- profiles/updates 2>/dev/null | tail -1) || moved=""
     echo "GONE: ${atom} (${where})${moved:+, ${moved}}"
     (( missing++ )) || true
 done < <(grep -nE '[a-z0-9]+-?[a-z0-9]*/[A-Za-z0-9]' -r lib tui data/*.sh install.sh --include='*.sh' | awk -v cats="${T}/categories" '

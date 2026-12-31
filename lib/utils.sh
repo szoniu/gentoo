@@ -913,7 +913,8 @@ _infer_rog_from_overlay() {
     local mp="$1"
 
     if [[ -f "${mp}/etc/portage/repos.conf/zgentoo.conf" || -d "${mp}/var/db/repos/zgentoo" ||
-          -d "${mp}/var/db/repos/zGentoo" ]]; then
+          -d "${mp}/var/db/repos/zGentoo" ]] || \
+       grep -rqsF '[zGentoo]' "${mp}/etc/portage/repos.conf"; then
         ENABLE_ASUSCTL="yes"
         export ENABLE_ASUSCTL
     fi
@@ -941,11 +942,11 @@ _infer_surface_from_overlay() {
             export KERNEL_TYPE SURFACE_DETECTED
         fi
 
-        if grep -rq "/iptsd " "${kwdir}/" 2>/dev/null; then
+        if grep -rqE "/iptsd([-[:space:]]|\$)" "${kwdir}/" 2>/dev/null; then
             ENABLE_IPTSD="yes"
             export ENABLE_IPTSD
         fi
-        if grep -rq "/surface-control " "${kwdir}/" 2>/dev/null; then
+        if grep -rqE "/surface-control([-[:space:]]|\$)" "${kwdir}/" 2>/dev/null; then
             ENABLE_SURFACE_CONTROL="yes"
             export ENABLE_SURFACE_CONTROL
         fi
