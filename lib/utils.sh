@@ -980,8 +980,9 @@ _infer_from_kernel_keywords() {
 _infer_rog_from_overlay() {
     local mp="$1"
 
-    if [[ -f "${mp}/etc/portage/repos.conf/zgentoo.conf" ]] || \
-       [[ -d "${mp}/var/db/repos/zgentoo" ]]; then
+    if [[ -f "${mp}/etc/portage/repos.conf/zgentoo.conf" || -d "${mp}/var/db/repos/zgentoo" ||
+          -d "${mp}/var/db/repos/zGentoo" ]] || \
+       grep -rqsF '[zGentoo]' "${mp}/etc/portage/repos.conf"; then
         ENABLE_ASUSCTL="yes"
         export ENABLE_ASUSCTL
     fi
@@ -992,7 +993,8 @@ _infer_surface_from_overlay() {
     local mp="$1"
 
     if [[ -f "${mp}/etc/portage/repos.conf/linux-surface.conf" ]] || \
-       [[ -d "${mp}/var/db/repos/linux-surface" ]]; then
+       [[ -d "${mp}/var/db/repos/linux-surface" ]] || \
+       grep -rqsF '[linux-surface]' "${mp}/etc/portage/repos.conf"; then
         SURFACE_DETECTED=1
         export SURFACE_DETECTED
     fi
@@ -1009,11 +1011,11 @@ _infer_surface_from_overlay() {
             export KERNEL_TYPE SURFACE_DETECTED
         fi
 
-        if grep -rq "dev-libs/iptsd" "${kwdir}/" 2>/dev/null; then
+        if grep -rqE "/iptsd([-[:space:]]|\$)" "${kwdir}/" 2>/dev/null; then
             ENABLE_IPTSD="yes"
             export ENABLE_IPTSD
         fi
-        if grep -rq "sys-apps/surface-control" "${kwdir}/" 2>/dev/null; then
+        if grep -rqE "/surface-control([-[:space:]]|\$)" "${kwdir}/" 2>/dev/null; then
             ENABLE_SURFACE_CONTROL="yes"
             export ENABLE_SURFACE_CONTROL
         fi
@@ -1043,7 +1045,7 @@ _infer_thunderbolt_from_packages() {
 # _infer_sensors_from_packages — Detect iio-sensor-proxy installation
 _infer_sensors_from_packages() {
     local mp="$1"
-    if ls "${mp}/var/db/pkg/sys-apps/iio-sensor-proxy-"* &>/dev/null 2>&1; then
+    if ls "${mp}/var/db/pkg/gnome-extra/iio-sensor-proxy-"* &>/dev/null 2>&1; then
         ENABLE_SENSORS="yes"; SENSORS_DETECTED=1
         export ENABLE_SENSORS SENSORS_DETECTED
     fi
@@ -1072,7 +1074,8 @@ _infer_grub_theme() {
 _infer_from_guru_noctalia() {
     local mp="$1"
 
-    if [[ -f "${mp}/etc/portage/repos.conf/guru.conf" ]]; then
+    if [[ -f "${mp}/etc/portage/repos.conf/guru.conf" ]] || \
+       grep -rqsF '[guru]' "${mp}/etc/portage/repos.conf"; then
         ENABLE_GURU="yes"
         export ENABLE_GURU
     fi
