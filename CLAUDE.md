@@ -289,7 +289,7 @@ bash tests/test_multiboot.sh     # Multi-boot: detekcja OS-ów, LUKS/LVM, wykluc
 bash tests/test_infer_config.sh  # Config inference from installed system (65 assertions)
 bash tests/test_hybrid_gpu.sh    # Hybrid GPU + ASUS ROG (laptopy, nie płyty główne) + recommendation (34 assertions)
 bash tests/test_validate.sh      # Config validation before install: nośnik live, detekcja poza kreatorem, override związany z dyskiem, układ btrfs, wartości nie do wczytania (50 assertions)
-bash tests/test_stage3.sh        # Podpis i suma stage3 na prawdziwym gpg: podrobiony plik, klucz, także odwołany, wznowienie po odmowie (110 assertions)
+bash tests/test_stage3.sh        # Podpis i suma stage3 na prawdziwym gpg: podrobiony plik, klucz, także odwołany, wznowienie po odmowie (122 assertions)
 bash tests/test_secrets.sh       # Hashe haseł: nie w logu ani w argumentach, log i preset 0600 (9 assertions)
 bash tests/test_preset_wizard.sh # Kreator po presecie: przeskok, droga wstecz, pakiety, btrfs, czekanie po sfdisk, gum (89 assertions)
 bash tests/test_shrink.sh        # Shrink + dual-boot: akcje krytyczne, read-back, resolver nowej partycji, konsumpcja TRY_NO_CONTINUE na pty, realny parser sfdisk (78 assertions)
