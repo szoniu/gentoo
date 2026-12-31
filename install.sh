@@ -593,10 +593,11 @@ run_post_install() {
             complete_msg+="SECURE BOOT: Secure Boot is currently disabled.\n"
             complete_msg+="  1. Enable Secure Boot in BIOS/UEFI settings\n"
             complete_msg+="  2. Reboot — MokManager will appear\n"
-            complete_msg+="  3. Select 'Enroll MOK' -> password: gentoo\n"
-            complete_msg+="If MokManager does not appear, boot normally and run:\n"
-            complete_msg+="  mokutil --import /root/secureboot/MOK.der\n\n"
+            complete_msg+="  3. Select 'Enroll MOK' -> password: gentoo\n\n"
         fi
+        complete_msg+="MokManager waits 10 seconds for a key and asks only once. If it was missed,\n"
+        complete_msg+="start with Secure Boot off and run:\n"
+        complete_msg+="  mokutil --import /root/secureboot/MOK.der\n\n"
     fi
     complete_msg+="Logs saved to: /var/log/gentoo-installer.log (chroot) + -outer.log"
 
