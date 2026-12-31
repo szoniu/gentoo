@@ -290,8 +290,8 @@ bash tests/test_infer_config.sh  # Config inference from installed system (65 as
 bash tests/test_hybrid_gpu.sh    # Hybrid GPU + ASUS ROG (laptopy, nie płyty główne) + recommendation (34 assertions)
 bash tests/test_validate.sh      # Config validation before install: nośnik live, detekcja poza kreatorem, override związany z dyskiem, układ btrfs, wartości nie do wczytania (58 assertions)
 bash tests/test_stage3.sh        # Podpis i suma stage3 na prawdziwym gpg: podrobiony plik, klucz, także odwołany, wznowienie po odmowie (122 assertions)
-bash tests/test_secrets.sh       # Hashe haseł: nie w logu ani w argumentach, log i preset 0600 (9 assertions)
-bash tests/test_preset_wizard.sh # Kreator po presecie: przeskok, droga wstecz, pakiety, btrfs, czekanie po sfdisk, gum (94 assertions)
+bash tests/test_secrets.sh       # Hashe haseł: nie w logu ani w argumentach, w presecie tylko na życzenie, log i preset 0600 (20 assertions)
+bash tests/test_preset_wizard.sh # Kreator po presecie: przeskok, droga wstecz, pakiety, btrfs, czekanie po sfdisk, gum, zapis presetu (106 assertions)
 bash tests/test_shrink.sh        # Shrink + dual-boot: akcje krytyczne, read-back, resolver nowej partycji, konsumpcja TRY_NO_CONTINUE na pty, realny parser sfdisk (78 assertions)
 bash tests/test_surface.sh       # Surface detection, config vars, kernel types, inference (25 assertions)
 bash tests/test_peripherals.sh   # Peripheral detection, config vars, inference (38 assertions)
@@ -329,6 +329,7 @@ Pojedynczy test = uruchom jego plik bezpośrednio (`bash tests/test_<x>.sh`). Ca
 - `(( var++ ))` przy var=0 zwraca exit 1 pod `set -e` → zawsze dodawać `|| true`
 - `lib/constants.sh` używa `: "${VAR:=default}"` zamiast `readonly` żeby testy mogły nadpisywać
 - `lib/protection.sh` sprawdza `$_GENTOO_INSTALLER` — testy muszą to exportować
+- **Preset nie ma hashy haseł, chyba że ktoś o nie poprosi** (`preset_export <plik> with-passwords`, decyzja z 31.12.2026), a wczytany bez nich zeruje hasła z sesji: należą do innego użytkownika.
 - `config_save` używa `${VAR@Q}` (bash 4.4+) do bezpiecznego quotingu, tworzy plik z `umask 077` (zawiera hashe haseł)
 - **`config_load` wykonuje tylko to, co przepuści `_config_plain_lines`:** znane CONFIG_VARS, których WARTOŚĆ też jest zwykłym tekstem (`'…'`, `$'…'`, `"…"` bez niczego do rozwinięcia, zwykłe słowo). Jedna inna linia i z pliku nie jest wczytywane nic. Samo sprawdzanie nazwy wykonywało jako root `HOSTNAME=x$(…)` z pliku podłożonego w `/tmp` (gentoo#27).
 - **Zwykły tekst też bywa wykonany później**, więc `_config_values_fit` patrzy na wartości: bash liczy `a[$(…)]` w `[[ x -le 0 ]]`, a `/etc/conf.d/*`, `/etc/default/grub` i `make.conf` są czytane jak powłoka. Nowa zmienna liczbowa idzie na listę rozmiarów, nowa z dowolnym tekstem na listę wyjątków. `validate_config` pyta o to samo, bo wartości z kreatora wczytuje dopiero chroot, już po partycjonowaniu.
