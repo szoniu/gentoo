@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export _GENTOO_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/gentoo-test-hardware.log"
+LOG_FILE="$(mktemp "${TMPDIR:-/tmp}/gentoo-test-hardware.XXXXXX")"; export LOG_FILE
 : > "${LOG_FILE}"
 
 source "${LIB_DIR}/constants.sh"
@@ -63,6 +63,73 @@ assert_eq "Ladder: unknown future Intel -> native" "native" "$(lookup_cpu_march 
 assert_eq "Ladder: unknown future AMD -> native" "native" "$(lookup_cpu_march AuthenticAMD 27 1)"
 assert_eq "Ladder: known AMD family 25 -> znver3" "znver3" "$(lookup_cpu_march AuthenticAMD 25 200)"
 assert_eq "Unknown vendor -> x86-64" "x86-64" "$(lookup_cpu_march SomethingElse 6 1)"
+
+echo ""
+echo "=== Test: Atom cores have no AVX, whatever their number is (gentoo#10) ==="
+# Their model numbers lie between those of the Core line, and the ladder gave them the
+# instructions of a Core: SIGILL in the first program built that uses them.
+while read -r model march name; do
+    assert_eq "${name} (${model})" "${march}" "$(lookup_cpu_march GenuineIntel 6 "${model}")"
+done <<'ATOM'
+55 silvermont Bay Trail
+76 silvermont Cherry Trail, Braswell
+77 silvermont Avoton
+92 goldmont Apollo Lake
+95 goldmont Denverton
+122 goldmont-plus Gemini Lake
+134 tremont Snow Ridge
+138 tremont Lakefield
+150 tremont Elkhart Lake
+156 tremont Jasper Lake
+190 alderlake Alder Lake-N, N100
+ATOM
+
+echo ""
+echo "=== Test: the -march has to fit the processor, not only the compiler ==="
+# _march <march in make.conf> <instructions of this processor> — what make.conf says after
+# the check. The gcc here accepts every name but "unknown-cpu", as the real one does: it
+# compiles for a processor that it is not running on.
+source "${LIB_DIR}/portage.sh"
+MT="$(mktemp -d)"
+cat > "${MT}/gcc" <<'GCC'
+#!/bin/bash
+for a in "$@"; do case "$a" in
+    -march=*) m="${a#-march=}" ;;
+    -dM) dm=1 ;;
+    -) cat >/dev/null ;;      # the program comes on stdin; left unread, a slow echo breaks the pipe
+esac; done
+base="SSE SSE2"; v2="${base} SSE3 SSSE3 SSE4_1 SSE4_2 POPCNT"
+case "${m}" in
+    unknown-cpu) exit 1 ;;
+    native) if [[ -z "${CPU_HAS}" ]]; then exit 1; fi; has="${CPU_HAS}" ;;
+    x86-64) has="${base}" ;;  x86-64-v2) has="${v2}" ;;
+    x86-64-v3|haswell) has="${v2} AVX AVX2 BMI BMI2 FMA" ;;
+    tremont) has="${v2} MOVBE AES SHA GFNI SGX" ;;
+    skylake) has="${v2} AVX AVX2 BMI BMI2 FMA SGX XSAVES" ;;
+    tigerlake) has="${v2} AVX AVX2 BMI BMI2 FMA AVX512F SGX KL" ;;
+esac
+if [[ -n "${dm}" ]]; then
+    echo "#define __${m//-/_}__ 1"; echo "#define __tune_${m}__ 1"; echo "#define __GNUC__ 15"
+    for f in ${has}; do echo "#define __${f}__ 1"; done
+fi
+GCC
+chmod +x "${MT}/gcc"
+_march() {
+    ( export CPU_HAS="$2" MAKE_CONF="${MT}/make.conf" PATH="${MT}:${PATH}"
+      printf 'COMMON_FLAGS="-march=%s -O2 -pipe"\nCFLAGS="${COMMON_FLAGS}"\n' "$1" > "${MAKE_CONF}"
+      portage_validate_march >/dev/null 2>&1 || true
+      sed -n 's/^COMMON_FLAGS="-march=\([^ ]*\) .*/\1/p' "${MAKE_CONF}" )
+}
+V2="SSE SSE2 SSE3 SSSE3 SSE4_1 SSE4_2 POPCNT"
+assert_eq "an Atom named after a Core" "native" "$(_march tigerlake "${V2} MOVBE AES SHA GFNI")"
+assert_eq "…and after an older one" "native" "$(_march skylake "${V2} MOVBE AES SHA")"
+assert_eq "its own name stays" "tremont" "$(_march tremont "${V2} MOVBE AES SHA GFNI")"
+assert_eq "AVX hidden by the hypervisor or the firmware" "native" "$(_march skylake "${V2} MOVBE")"
+assert_eq "SGX and Key Locker switched off in the firmware are no reason" "tigerlake" \
+    "$(_march tigerlake "${V2} AVX AVX2 BMI BMI2 FMA AVX512F")"
+assert_eq "a name this GCC does not know" "native" "$(_march unknown-cpu "${V2} AVX AVX2")"
+assert_eq "native cannot be asked: the name stays, as before" "skylake" "$(_march skylake "")"
+rm -rf "${MT}"
 
 echo ""
 echo "=== Test: NVIDIA GPU Generation Detection ==="

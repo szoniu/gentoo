@@ -10,6 +10,62 @@ btrfs_root_on_subvolume() {
     [[ "${FILESYSTEM:-}" == "btrfs" && -n "${BTRFS_SUBVOLUMES-@}" ]]
 }
 
+# is_system_directory <path> — Needed before fstab is read, or somebody else mounts there
+is_system_directory() {
+    [[ "$1/" =~ ^/(bin|boot|dev|efi|etc|lib|lib32|lib64|proc|run|sbin|sys|tmp)/ ]]
+}
+
+# btrfs_layout_problem <layout> — Why it cannot be installed that way; nothing when it can
+#
+# The root is on @: GRUB, fstab, the initramfs and --resume all look for it there. With
+# another name (root:/) mounting failed right after mkfs, on an erased disk, and a list
+# with a mount point missing ended the installer with "unbound variable" (gentoo#11,
+# gentoo#16). An empty layout means no subvolumes.
+btrfs_layout_problem() {
+    local -a parts
+    local idx name where seen=":"
+    if [[ -z "$1" ]]; then return 0; fi
+    IFS=':' read -ra parts <<< "$1"
+    if [[ $(( ${#parts[@]} % 2 )) -ne 0 || "$1" == *: ]]; then
+        echo "every subvolume needs a mount point: name:/path"
+        return 0
+    fi
+    for (( idx = 0; idx < ${#parts[@]}; idx += 2 )); do
+        name="${parts[idx]}" where="${parts[idx + 1]}"
+        # /home/ is /home. A blank would end the field in fstab.
+        if [[ "${where}" == /?*/ ]]; then where="${where%/}"; fi
+        if [[ -z "${name}" || "${name}" == "." || "${name}" == ".." || "${name}" == *[,/\\[:cntrl:]]* ]]; then
+            echo "'${name}' cannot be the name of a subvolume here"
+        elif [[ "${where}" != /* || "${where}" == *[,\\[:space:][:cntrl:]]* || "${where}" == *//* || "${where}/" =~ /\.\.?/ ]]; then
+            echo "'${where}' is not a mount point like /srv"
+        elif [[ "${name}" == "@" && "${where}" != "/" ]] || [[ "${name}" != "@" && "${where}" == "/" ]]; then
+            echo "the root has to be @:/, and only that"
+        elif is_system_directory "${where}"; then
+            echo "${where} belongs to the system and cannot be a subvolume of its own"
+        elif [[ "${seen}" == *":${name}:"* || "${seen}" == *":${where}:"* ]]; then
+            echo "${name}:${where} is there twice"
+        elif [[ "${where}" != "/" && "${seen}" == *":${where}/"* ]]; then
+            echo "${where} has to come before what is mounted in it"
+        else
+            seen+="${name}:${where}:"
+            continue
+        fi
+        return 0
+    done
+    if [[ "${seen}" != *":@:/:"* ]]; then echo "the root is missing: @:/"; fi
+}
+
+# require_btrfs_layout — The last chance to say it, before the disk is touched
+# --install does not go through the wizard or validate_config.
+require_btrfs_layout() {
+    local problem
+    [[ "${FILESYSTEM:-}" == "btrfs" ]] || return 0
+    problem=$(btrfs_layout_problem "${BTRFS_SUBVOLUMES-${BTRFS_DEFAULT_SUBVOLUMES}}")
+    if [[ -n "${problem}" ]]; then
+        die "The btrfs layout '${BTRFS_SUBVOLUMES}' cannot be installed: ${problem}. Nothing was changed."
+    fi
+}
+
 # try — Execute a command with interactive recovery on failure
 # Usage: try "description" command [args...]
 try() {
@@ -234,8 +290,19 @@ check_dependencies() {
 }
 
 # is_efi — Check if booted in EFI mode
+# EFI_SYSFS is overridable so the checks can be tested off a UEFI machine.
 is_efi() {
-    [[ -d /sys/firmware/efi ]]
+    [[ -d "${EFI_SYSFS:-/sys/firmware/efi}" ]]
+}
+
+# is_efi_32bit — 64-bit CPU with 32-bit UEFI firmware (many Atom tablets and early Intel
+# Macs). grub-install --target=x86_64-efi succeeds there and the machine then never
+# boots, so it has to be refused up front (gentoo#11).
+# Kernels without fw_platform_size say nothing; that is not a "yes".
+is_efi_32bit() {
+    local size=""
+    read -r size 2>/dev/null < "${EFI_SYSFS:-/sys/firmware/efi}/fw_platform_size" || true
+    [[ "${size}" == "32" ]]
 }
 
 # is_root — Check if running as root
@@ -885,7 +952,7 @@ _infer_from_timezone() {
         local tz
         tz=$(sed -n '/^[[:space:]]*$/d; /^[[:space:]]*#/d; p; q' "${mp}/etc/timezone") || true
         tz="${tz%%[[:space:]]*}"
-        if [[ -n "${tz}" ]]; then
+        if [[ -n "${tz}" && "${tz}" != "Factory" ]]; then
             TIMEZONE="${tz}"
             export TIMEZONE
             return 0
@@ -896,7 +963,8 @@ _infer_from_timezone() {
     if [[ -L "${mp}/etc/localtime" ]]; then
         local target
         target=$(readlink "${mp}/etc/localtime" 2>/dev/null) || true
-        if [[ "${target}" == *zoneinfo/* ]]; then
+        # Factory is what stage3 comes with: nobody has chosen a zone yet
+        if [[ "${target}" == *zoneinfo/* && "${target}" != */Factory ]]; then
             TIMEZONE="${target#*zoneinfo/}"
             export TIMEZONE
             return 0
@@ -974,8 +1042,9 @@ _infer_from_kernel_keywords() {
 _infer_rog_from_overlay() {
     local mp="$1"
 
-    if [[ -f "${mp}/etc/portage/repos.conf/zgentoo.conf" ]] || \
-       [[ -d "${mp}/var/db/repos/zgentoo" ]]; then
+    if [[ -f "${mp}/etc/portage/repos.conf/zgentoo.conf" || -d "${mp}/var/db/repos/zgentoo" ||
+          -d "${mp}/var/db/repos/zGentoo" ]] || \
+       grep -rqsF '[zGentoo]' "${mp}/etc/portage/repos.conf"; then
         ENABLE_ASUSCTL="yes"
         export ENABLE_ASUSCTL
     fi
@@ -986,7 +1055,8 @@ _infer_surface_from_overlay() {
     local mp="$1"
 
     if [[ -f "${mp}/etc/portage/repos.conf/linux-surface.conf" ]] || \
-       [[ -d "${mp}/var/db/repos/linux-surface" ]]; then
+       [[ -d "${mp}/var/db/repos/linux-surface" ]] || \
+       grep -rqsF '[linux-surface]' "${mp}/etc/portage/repos.conf"; then
         SURFACE_DETECTED=1
         export SURFACE_DETECTED
     fi
@@ -1003,11 +1073,11 @@ _infer_surface_from_overlay() {
             export KERNEL_TYPE SURFACE_DETECTED
         fi
 
-        if grep -rq "dev-libs/iptsd" "${kwdir}/" 2>/dev/null; then
+        if grep -rqE "/iptsd([-[:space:]]|\$)" "${kwdir}/" 2>/dev/null; then
             ENABLE_IPTSD="yes"
             export ENABLE_IPTSD
         fi
-        if grep -rq "sys-apps/surface-control" "${kwdir}/" 2>/dev/null; then
+        if grep -rqE "/surface-control([-[:space:]]|\$)" "${kwdir}/" 2>/dev/null; then
             ENABLE_SURFACE_CONTROL="yes"
             export ENABLE_SURFACE_CONTROL
         fi
@@ -1037,7 +1107,7 @@ _infer_thunderbolt_from_packages() {
 # _infer_sensors_from_packages — Detect iio-sensor-proxy installation
 _infer_sensors_from_packages() {
     local mp="$1"
-    if ls "${mp}/var/db/pkg/sys-apps/iio-sensor-proxy-"* &>/dev/null 2>&1; then
+    if ls "${mp}/var/db/pkg/gnome-extra/iio-sensor-proxy-"* &>/dev/null 2>&1; then
         ENABLE_SENSORS="yes"; SENSORS_DETECTED=1
         export ENABLE_SENSORS SENSORS_DETECTED
     fi
@@ -1066,7 +1136,8 @@ _infer_grub_theme() {
 _infer_from_guru_noctalia() {
     local mp="$1"
 
-    if [[ -f "${mp}/etc/portage/repos.conf/guru.conf" ]]; then
+    if [[ -f "${mp}/etc/portage/repos.conf/guru.conf" ]] || \
+       grep -rqsF '[guru]' "${mp}/etc/portage/repos.conf"; then
         ENABLE_GURU="yes"
         export ENABLE_GURU
     fi

@@ -8,12 +8,17 @@ system_set_timezone() {
     local tz="${TIMEZONE:-UTC}"
     einfo "Setting timezone: ${tz}"
 
-    if [[ "${INIT_SYSTEM:-systemd}" == "systemd" ]]; then
-        try "Setting timezone" ln -sf "/usr/share/zoneinfo/${tz}" /etc/localtime
-        [[ -e /dev/rtc ]] && { try "Hardware clock" hwclock --systohc 2>/dev/null || true; }
-    else
-        echo "${tz}" > /etc/timezone
-        try "Configuring timezone" emerge --config sys-libs/timezone-data
+    # The link itself, on OpenRC too: stage3 comes with one to "Factory", and with a link
+    # there emerge --config sys-libs/timezone-data changes nothing, removes /etc/timezone
+    # and reports success. The clock then ran in UTC, whatever had been chosen.
+    try "Setting timezone" ln -snf "../usr/share/zoneinfo/${tz}" "${SYS_ROOT:-}/etc/localtime"
+    # An old one would be read first by --resume
+    rm -f "${SYS_ROOT:-}/etc/timezone"
+
+    # A clock that was set from the network only now would be wrong again on an offline start
+    if [[ -e "${SYS_ROOT:-}/dev/rtc" ]]; then
+        # Not through try: with --non-interactive it would end the installation over a clock
+        hwclock --systohc &>/dev/null || ewarn "The hardware clock could not be set"
     fi
 }
 
@@ -343,6 +348,33 @@ system_create_users() {
 
 # --- Finalization ---
 
+# _setup_openrc_trim [root directory, for tests] — A weekly TRIM, as with systemd
+#
+# A new system has no cron, so the line for crontab was left out, and without a word
+# (gentoo#16). cronie comes with anacron, which catches up on what the computer has
+# slept through. Another cron somebody has chosen stays: they block each other.
+_setup_openrc_trim() {
+    local job="${1:-}/etc/cron.weekly/fstrim"
+    if compgen -G "${1:-}/var/db/pkg/sys-process/[bdf]cron-[0-9]*" >/dev/null; then
+        # With the full path: cron has no sbin in its own
+        { crontab -l 2>/dev/null | grep -vF 'fstrim --all --quiet-unsupported' || true
+          echo "0 3 * * 0 $(command -v fstrim || echo /sbin/fstrim) --all --quiet-unsupported"; } | crontab - || \
+            ewarn "Add a weekly 'fstrim --all' to your cron, it could not be done here"
+        return 0
+    fi
+    try "Installing cronie" emerge --quiet sys-process/cronie
+    mkdir -p "${job%/*}"
+    cat > "${job}" << 'TRIMEOF'
+#!/bin/sh
+# Weekly TRIM of mounted SSDs, written by the Gentoo TUI Installer
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+exec fstrim --all --quiet-unsupported
+TRIMEOF
+    chmod 0755 "${job}"
+    try "Enabling cronie" rc-update add cronie default
+    einfo "SSD TRIM job added (weekly)"
+}
+
 system_finalize() {
     einfo "Finalizing system..."
 
@@ -366,14 +398,7 @@ system_finalize() {
         fi
     fi
 
-    # NTP time sync. Systemd ships timesyncd as part of base; OpenRC ships
-    # nothing — first emerge --sync after a bad clock fails SSL handshake.
-    if [[ "${INIT_SYSTEM:-systemd}" == "openrc" ]]; then
-        try "Installing chrony" emerge --quiet net-misc/chrony
-        try "Enabling chronyd" rc-update add chronyd default
-        # Pull initial offset on boot before chronyd starts disciplining
-        rc-update add swclock boot 2>/dev/null || true
-    fi
+    _setup_openrc_clock
 
     # Enable default systemd services
     if [[ "${INIT_SYSTEM:-systemd}" == "systemd" ]]; then
@@ -386,11 +411,7 @@ system_finalize() {
         systemctl enable fstrim.timer 2>/dev/null || true
         einfo "SSD TRIM timer enabled (weekly)"
     else
-        # OpenRC: install fstrim cron job
-        if command -v crontab &>/dev/null; then
-            (crontab -l 2>/dev/null; echo "0 3 * * 0 /sbin/fstrim -a") | sort -u | crontab - 2>/dev/null || true
-            einfo "SSD TRIM cron job added (weekly)"
-        fi
+        _setup_openrc_trim
     fi
 
     # Install power management for laptops
@@ -590,4 +611,15 @@ T2EOF
     # finished system that the next run formats. See _do_chroot_phases.
 
     einfo "System finalization complete"
+}
+
+# _setup_openrc_clock — systemd has timesyncd in its base, OpenRC nothing, and with a bad
+# clock the first emerge --sync ends on TLS. No swclock: it is for machines without a
+# hardware clock. Here it would take the time read from that clock back to the last
+# shutdown (on the first start to the day the stage3 was made), and offline it stays so.
+_setup_openrc_clock() {
+    if [[ "${INIT_SYSTEM:-systemd}" != "openrc" ]]; then return 0; fi
+    rc-update del swclock boot &>/dev/null || true    # an interrupted installation may have it
+    try "Installing chrony" emerge --quiet net-misc/chrony
+    try "Enabling chronyd" rc-update add chronyd default
 }

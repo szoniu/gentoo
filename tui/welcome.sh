@@ -48,6 +48,18 @@ Installation aborted. No changes were made to any disk."
         return "${TUI_ABORT}"
     fi
 
+    # The same for firmware that cannot start the 64-bit boot loader
+    if is_efi_32bit; then
+        dialog_msgbox "Unsupported firmware" \
+"This machine has 32-bit UEFI firmware.
+
+The boot loader this installer sets up is 64-bit, so the
+finished system would never start.
+
+Installation aborted. No changes were made to any disk."
+        return "${TUI_ABORT}"
+    fi
+
     # Check prerequisites
     local -a errors=()
     local -a warnings=()

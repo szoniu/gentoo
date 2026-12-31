@@ -210,11 +210,13 @@ detect_gpu() {
 detect_asus_rog() {
     ASUS_ROG_DETECTED=0
 
-    local board_vendor="" product_name="" product_family="" board_name=""
-    [[ -f /sys/class/dmi/id/board_vendor ]] && board_vendor=$(cat /sys/class/dmi/id/board_vendor 2>/dev/null) || true
-    [[ -f /sys/class/dmi/id/product_name ]] && product_name=$(cat /sys/class/dmi/id/product_name 2>/dev/null) || true
-    [[ -f /sys/class/dmi/id/product_family ]] && product_family=$(cat /sys/class/dmi/id/product_family 2>/dev/null) || true
-    [[ -f /sys/class/dmi/id/board_name ]] && board_name=$(cat /sys/class/dmi/id/board_name 2>/dev/null) || true
+    local dmi="${SYSFS:-/sys}/class/dmi/id"
+    local board_vendor="" product_name="" product_family="" board_name="" chassis=""
+    [[ -f "${dmi}/board_vendor" ]] && board_vendor=$(cat "${dmi}/board_vendor" 2>/dev/null) || true
+    [[ -f "${dmi}/product_name" ]] && product_name=$(cat "${dmi}/product_name" 2>/dev/null) || true
+    [[ -f "${dmi}/product_family" ]] && product_family=$(cat "${dmi}/product_family" 2>/dev/null) || true
+    [[ -f "${dmi}/board_name" ]] && board_name=$(cat "${dmi}/board_name" 2>/dev/null) || true
+    [[ -f "${dmi}/chassis_type" ]] && chassis=$(cat "${dmi}/chassis_type" 2>/dev/null) || true
 
     # Some ASUS BIOSes put the marketing name ("ROG Zephyrus ...") only in
     # product_family or board_name, with product_name being a bare board
@@ -222,6 +224,15 @@ detect_asus_rog() {
     # doesn't silently fail on those revisions.
     if [[ "${board_vendor}" == *"ASUSTeK"* ]] && \
        [[ "${product_name}${product_family}${board_name}" =~ (ROG|TUF) ]]; then
+        # Mainboards for desktops have these names as well (TUF GAMING B650-PLUS). They
+        # have nothing for asusctl to control, and supergfxd failed there on every start
+        # (gentoo#16). Portable, laptop, notebook, hand held, sub notebook, tablet,
+        # convertible, detachable; or the keyboard driver of the laptops is loaded.
+        if [[ ! " 8 9 10 11 14 30 31 32 " == *" ${chassis:-none} "* && ! -d "${SYSFS:-/sys}/devices/platform/asus-nb-wmi" ]]; then
+            einfo "ASUS ${board_name:-${product_name}} is not a laptop, so no ROG tools"
+            export ASUS_ROG_DETECTED
+            return 0
+        fi
         ASUS_ROG_DETECTED=1
         einfo "ASUS ROG/TUF hardware detected: ${product_name:-${product_family}}"
     fi

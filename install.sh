@@ -11,6 +11,10 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+# bash sets it to the name of the live medium: the wizard offered "livecd", and a config
+# file without a name passed for one that has it (gentoo#18)
+unset HOSTNAME
+
 # Mark as the Gentoo installer (used by protection.sh)
 export _GENTOO_INSTALLER=1
 
@@ -593,10 +597,11 @@ run_post_install() {
             complete_msg+="SECURE BOOT: Secure Boot is currently disabled.\n"
             complete_msg+="  1. Enable Secure Boot in BIOS/UEFI settings\n"
             complete_msg+="  2. Reboot — MokManager will appear\n"
-            complete_msg+="  3. Select 'Enroll MOK' -> password: gentoo\n"
-            complete_msg+="If MokManager does not appear, boot normally and run:\n"
-            complete_msg+="  mokutil --import /root/secureboot/MOK.der\n\n"
+            complete_msg+="  3. Select 'Enroll MOK' -> password: gentoo\n\n"
         fi
+        complete_msg+="MokManager waits 10 seconds for a key and asks only once. If it was missed,\n"
+        complete_msg+="start with Secure Boot off and run:\n"
+        complete_msg+="  mokutil --import /root/secureboot/MOK.der\n\n"
     fi
     complete_msg+="Logs saved to: /var/log/gentoo-installer.log (chroot) + -outer.log"
 
@@ -623,7 +628,10 @@ preflight_checks() {
 
     if [[ "${DRY_RUN}" != "1" ]]; then
         is_root || die "Must run as root"
+        # The wizard refuses these on its first screen; --install does not go through it
+        is_supported_arch || die "Only x86_64 (amd64) is supported. Nothing was changed."
         is_efi || die "UEFI boot mode required"
+        ! is_efi_32bit || die "This machine has 32-bit UEFI firmware. The installed system would never start. Nothing was changed."
         ensure_dns
         has_network || die "Network connectivity required"
     fi
@@ -697,7 +705,9 @@ main() {
             run_configuration_wizard
             ;;
         install)
+            if [[ ${CONFIG_GIVEN} -eq 0 ]]; then require_own_config; fi
             config_load "${CONFIG_FILE}"
+            require_valid_config
             deserialize_detected_oses
             init_dialog
             screen_progress
@@ -737,6 +747,9 @@ main() {
                     # Only checkpoints, no config — try inference from partition
                     local infer_rc=0
                     infer_config_from_partition "${RESUME_FOUND_PARTITION}" "${RESUME_FOUND_FSTYPE}" || infer_rc=$?
+                    # Edited by hand on the disk, a value can be more than text. The chroot
+                    # would refuse it every time, so the wizard asks for it.
+                    if [[ ${infer_rc} -eq 0 ]] && ! config_can_be_loaded; then infer_rc=1; fi
 
                     if [[ ${infer_rc} -eq 0 ]]; then
                         # Sufficient config inferred — save and proceed

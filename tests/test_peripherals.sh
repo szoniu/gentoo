@@ -214,7 +214,7 @@ assert_eq "THUNDERBOLT_DETECTED inferred" "1" "${THUNDERBOLT_DETECTED:-0}"
 echo ""
 echo "=== Test: Inference — iio-sensor-proxy → ENABLE_SENSORS ==="
 # Add iio-sensor-proxy package
-mkdir -p "${fakemnt}/var/db/pkg/sys-apps/iio-sensor-proxy-3.5"
+mkdir -p "${fakemnt}/var/db/pkg/gnome-extra/iio-sensor-proxy-3.9"
 
 clear_config
 rc=0

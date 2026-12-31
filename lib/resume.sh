@@ -184,8 +184,10 @@ _copy_resume_data() {
         # that could belong to somebody else, or be a link to another place.
         rm -f "${CONFIG_FILE}"
         ( umask 077; cp "${root}${CONFIG_ON_TARGET}" "${CONFIG_FILE}" ) || return 1
-        # TARGET_DISK is near the top, so a file cut off further on still has it
-        if _is_plain_config "${CONFIG_FILE}"; then
+        # TARGET_DISK is near the top, so a file cut off further on still has it. In a
+        # subshell, only to see whether it can be loaded: an earlier version of the
+        # installer took values that config_load refuses now.
+        if _is_plain_config "${CONFIG_FILE}" && ( config_load "${CONFIG_FILE}" ) >/dev/null 2>&1; then
             RESUME_HAS_CONFIG=1
         else
             ewarn "The config on the disk is damaged — working it out from the installed system"
@@ -636,7 +638,7 @@ _ask_subvolume_mount() {
         # Not out of the new system with "..", and not where the boot loader or the
         # kernel have their own
         if [[ "${where}" =~ ^/[A-Za-z0-9._/-]+$ && ! "${where}/" =~ /\.\.?/ && \
-              ! "${where}/" =~ ^/(boot|efi|dev|proc|sys|run)/ && ":$2:" != *":${where}:"* ]]; then
+              ":$2:" != *":${where}:"* ]] && ! is_system_directory "${where}"; then
             _SUBVOLUME_MOUNT="${where}"
             return 0
         fi

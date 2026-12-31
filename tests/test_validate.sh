@@ -14,6 +14,7 @@ export DRY_RUN=1
 
 source "${LIB_DIR}/constants.sh"
 source "${LIB_DIR}/logging.sh"
+source "${LIB_DIR}/utils.sh"
 source "${LIB_DIR}/config.sh"
 source "${LIB_DIR}/hardware.sh"   # validate_config calls ensure_live_medium_detected
 
@@ -280,6 +281,25 @@ rc=0
 output=$(validate_config) || rc=$?
 assert_eq "DRY_RUN=1 skips block device check" "0" "${rc}"
 
+echo ""
+echo "=== Test: typed values that the chroot would refuse to load (gentoo#27) ==="
+# Without this the refusal comes after the disk has been partitioned
+set_valid_config
+EXTRA_PACKAGES='app-editors/vim "www-client/firefox"'
+assert_contains "quotes in the package list" "- EXTRA_PACKAGES must not contain quotes" "$(validate_config 2>/dev/null || true)"
+EXTRA_PACKAGES='>=app-editors/vim-9:0 ~media-libs/foo-1 dev-libs/bar[baz]'
+assert_eq "package atoms are fine" "" "$(validate_config 2>/dev/null || true)"
+EXTRA_PACKAGES="" DGPU_DEVICE_NAME="GeForce \"RTX\" 40\$0"
+assert_eq "so is any name of a device" "" "$(validate_config 2>/dev/null || true)"
+unset EXTRA_PACKAGES DGPU_DEVICE_NAME
+# bash works out numbers, a command in an index included
+_ran="/tmp/gentoo-test-validate-ran-$$"; rm -f "${_ran}"
+for _v in SWAP_SIZE_MIB SHRINK_NEW_SIZE_MIB; do
+    ( SWAP_TYPE=file SWAP_SIZE_MIB=1024 SHRINK_PARTITION=/dev/sda1; printf -v "${_v}" '%s' "a[\$(touch ${_ran})]"; validate_config >/dev/null 2>&1 ) || true
+    assert_eq "${_v} typed as a command is not run" "no" "$([[ -e "${_ran}" ]] && echo RAN || echo no)"
+done
+rm -f "${_ran}"
+
 # Cleanup
 rm -f "${LOG_FILE}"
 
@@ -350,12 +370,26 @@ LIVE_MEDIUM_OVERRIDE_DISK="/dev/sda"
 if validate_config >/dev/null 2>&1; then rc=0; else rc=1; fi
 assert_eq "override for THIS disk is honoured" "0" "${rc}"
 
+unset LIVE_MEDIUM_OVERRIDE_DISK
+if ( PARTITION_SCHEME=manual; validate_config ) >/dev/null 2>&1; then rc=0; else rc=1; fi
+assert_eq "the manual scheme does not touch the medium, so it is not refused" "0" "${rc}"
+
 # Same override value, different disk — must not carry over
 LIVE_MEDIUM_OVERRIDE_DISK="/dev/sdb"
 errors_out=$(validate_config 2>&1) && errors_out="${errors_out} NO_ERROR"
 assert_contains "override does not transfer to another disk" "medium the installer booted from" "${errors_out}"
 unset LIVE_MEDIUM_OVERRIDE_DISK
 LIVE_MEDIUM_DISK=""
+
+echo ""
+echo "=== Test: the btrfs layout (gentoo#11) ==="
+clear_config
+set_valid_config
+FILESYSTEM="btrfs" BTRFS_SUBVOLUMES="root:/:home:/home"
+assert_contains "a root that is not @ is refused" "the root has to be @:/" "$(validate_config 2>&1 || true)"
+assert_eq "…but not with --resume, where nobody can change it" "" "$(MODE=resume validate_config 2>&1 || true)"
+BTRFS_SUBVOLUMES="@:/:@home:/home"
+assert_eq "an ordinary one is not" "" "$(validate_config 2>&1 || true)"
 
 echo ""
 echo "=== Results ==="

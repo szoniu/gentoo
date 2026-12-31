@@ -620,6 +620,28 @@ rm -rf "${_loop_stub}"
 assert_eq "an unresolvable medium leaves the installer alive" "SURVIVED:empty" "${result}"
 
 echo ""
+echo "=== Test: the chroot gets what the disk phase has settled (gentoo#17, gentoo#19) ==="
+# The process in there loads a file over its environment. That used to be the one the
+# wizard had saved before partitioning: other systems that had just been erased came
+# back, and an empty ROOT_PARTITION in it would have replaced the real one.
+_seen_in_chroot() {
+    (
+        source "${LIB_DIR}/disk.sh"; source "${LIB_DIR}/chroot.sh"
+        t=$(mktemp -d); trap 'rm -rf "${t}"' EXIT
+        SCRIPT_DIR="${t}/src" MOUNTPOINT="${t}/target" CONFIG_FILE="${t}/wizard.conf" DRY_RUN=0 TARGET_DISK=/dev/zz-nonexistent-test
+        mkdir -p "${SCRIPT_DIR}" "${MOUNTPOINT}"; touch "${SCRIPT_DIR}/install.sh" "${SCRIPT_DIR}/configure.sh"
+        ROOT_PARTITION="" DETECTED_OSES_SERIALIZED="/dev/zz3=Fedora 41" LINUX_DETECTED=1 WINDOWS_DETECTED=1
+        config_save "${CONFIG_FILE}"
+        _disk_clear_pre_wipe_detection; ROOT_PARTITION=/dev/zz2      # what disk_execute_plan does
+        copy_installer_to_chroot
+        unset ROOT_PARTITION DETECTED_OSES_SERIALIZED LINUX_DETECTED WINDOWS_DETECTED
+        config_load "$(find "${MOUNTPOINT}" -name wizard.conf)"; deserialize_detected_oses
+        echo "root=${ROOT_PARTITION} oses=${#DETECTED_OSES[@]} linux=${LINUX_DETECTED:-0} windows=${WINDOWS_DETECTED:-0}" >&3
+    ) 3>&1 >/dev/null 2>&1
+}
+assert_eq "after erasing the whole disk" "root=/dev/zz2 oses=0 linux=0 windows=0" "$(_seen_in_chroot)"
+
+echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"
 echo "Failed: ${FAIL}"

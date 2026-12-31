@@ -89,7 +89,7 @@ NIGDY nie ustawiać `ACCEPT_KEYWORDS="~amd64"` globalnie — destabilizuje cały
 
 `-march` trafia do `COMMON_FLAGS`, więc dziedziczy je **każdy** pakiet. Zła wartość to nie
 sub-optymalny kod, tylko albo błąd kompilacji przy pierwszym pakiecie `@world`, albo SIGILL
-w losowym miejscu godziny później. Trzy reguły:
+w losowym miejscu godziny później. Cztery reguły:
 
 1. **Model ID Intela NIE rośnie z generacją.** Arrow Lake-U to `0xB5` (181) — *numerycznie
    starsze* niż Raptor Lake `0xBA` (186). Drabinka `model >= N` w `lookup_cpu_march` jest
@@ -108,10 +108,18 @@ w losowym miejscu godziny później. Trzy reguły:
    CPU (przełożenie dysku do starszej maszyny = rebuild `@world`) — akceptowalna, bo dotyczy
    wyłącznie procesora, którego tablica nie zna.
 
+4. **Rdzenie Atom (Silvermont … Tremont, Alder Lake-N) mają numery wymieszane z Core**, więc
+   drabinka dawała im AVX2 i AVX-512, których nie mają (gentoo#10). Każdy taki model musi być
+   w tablicy jawnie.
+
 `portage_validate_march()` (lib/portage.sh) domyka to w chroocie, zaraz po `portage_sync`
 a **przed** czymkolwiek zbudowanym: kompiluje i linkuje trywialny program z wybranym `-march`
 (samo `-E` przepuściłoby GCC, które zna nazwę, przy binutils zbyt starym, by złożyć te
-instrukcje). Gdy nie przechodzi — przepisuje `make.conf` na `native` → `x86-64-v3` →
+instrukcje). Kompilator przyjmuje jednak nazwę każdego procesora, także takiego, którego
+w komputerze nie ma, dlatego `_march_missing` porównuje zestawy instrukcji tej nazwy z tymi,
+które GCC widzi przy `-march=native`. Porównywane są tylko instrukcje używane bez pytania
+(AVX, BMI, SHA…); SGX, Key Locker i PKU wyłącza czasem firmware i to nie jest powód do zamiany.
+Gdy nie przechodzi — przepisuje `make.conf` na `native` → `x86-64-v3` →
 `x86-64-v2` → `x86-64`, głośno logując zamianę.
 
 ### Konfiguracja kernela (per Gentoo Handbook)
@@ -135,8 +143,13 @@ instrukcje). Gdy nie przechodzi — przepisuje `make.conf` na `native` → `x86-
 
 Systemd ma `timesyncd` w bazie — działa od pierwszego boota. OpenRC nie ma nic — bez time-syncu pierwszy `emerge --sync` po reboocie umie paść na SSL handshake jeśli zegar dryfnął. `system_finalize()` w `lib/system.sh`:
 
-- Tylko dla OpenRC: instaluje `net-misc/chrony`, `rc-update add chronyd default`, `rc-update add swclock boot` (load saved time przed chronyd discipline)
+- Tylko dla OpenRC: instaluje `net-misc/chrony`, `rc-update add chronyd default`. Bez `swclock`: cofa on dobry czas z zegara sprzętowego do ostatniego zamknięcia, a przy pierwszym starcie do daty stage3, i bez sieci tak zostaje (`_setup_openrc_clock`)
 - Dla systemd: nic — timesyncd wystarczy
+- TRIM: systemd ma `fstrim.timer`, OpenRC dostaje `sys-process/cronie` i `/etc/cron.weekly/fstrim` (`_setup_openrc_trim`); świeży system nie ma crona, więc dawny wpis do `crontab` nigdy nie powstawał
+
+### zram na OpenRC (`_write_zram_init_conf`)
+
+`size0` w `/etc/conf.d/zram-init` to liczba MiB bez jednostki. Z `K` na końcu usługa pomijała urządzenie bez błędu i systemy z OpenRC nie miały swapu wcale. Plik z pakietu to przykład z dwoma urządzeniami (drugie to `/tmp` z `noexec`), więc `num_devices=1` ustawiamy sami.
 
 ### Polityka pamięci dla emerge (`portage.sh` `generate_make_conf`)
 
@@ -145,9 +158,9 @@ Per-package MAKEOPTS limits są ZAWSZE aplikowane (nie tylko ≤8 GB RAM). Dwie 
 - **`low-memory.conf`** — severe limit `-j${small_jobs}` (1-2 zależnie od RAM) dla pakietów co zjadają 4-8 GB RAM per build job: `net-libs/webkit-gtk`, `dev-qt/qtwebengine`, `dev-lang/rust`, `dev-lang/spidermonkey`
 - **`heavy-memory.conf`** — moderate limit `-j${heavy_jobs}` (2-6 zależnie od RAM) dla Qt6/KDE (1-2 GB RAM per cc1plus, pełne `-j17` na 16-thread CPU OOM-killuje cc1plus nawet na 16 GB RAM): qtbase, qtdeclarative, networkmanager-qt, kio, kirigami, ktexteditor, libkscreen, plasma-workspace, plasma-desktop, kwin, plasma-vault, breeze, oxygen, kimageformats (cztery ostatnie: OOM na 12 GB GPD Pocket 4)
 
-**Build swap (`lib/swap.sh` `ensure_build_swap`)**: Skonfigurowany swap (zram/swapfile) aktywuje się dopiero na ZBOOTOWANYM systemie — build w chroocie leci z tym co ma live env. Na 12 GB Pocket 4 = 0 swapu → cc1plus OOM-killed mimo throttle. `ensure_build_swap` dolewa tymczasowy swapfile do **24 GiB total** (RAM+swap) przed fazą chroot, usuwany przez `cleanup_build_swap` po. Idempotentny (sprawdza `swapon --show`). Pułapki naprawione: próg 12 GiB, btrfs COW (`btrfs filesystem mkswapfile`/`chattr +C`), wołany z OBU ścieżek (CLI `run_pre_chroot` + TUI `_execute_chroot_phase`).
+**Build swap (`lib/swap.sh` `ensure_build_swap`)**: Skonfigurowany swap (zram/swapfile) aktywuje się dopiero na ZBOOTOWANYM systemie — build w chroocie leci z tym co ma live env. Na 12 GB Pocket 4 = 0 swapu → cc1plus OOM-killed mimo throttle. `ensure_build_swap` dolewa tymczasowy swapfile do **24 GiB total** (RAM+swap) przed fazą chroot, usuwany przez `cleanup_build_swap` po. Idempotentny (sprawdza `swapon --show`). Leży na dysku nowego systemu, więc zostawia miejsce na budowanie (`_build_swap_room`: 14 GiB na system bez pulpitu, bo tyle z zapasem zajmuje w szczycie, 27 GiB z pulpitem, minus to, co już zajęte); na małej partycji bywa mniejszy albo go nie ma. Pułapki naprawione: próg 12 GiB, btrfs COW (`btrfs filesystem mkswapfile`/`chattr +C`), wołany z OBU ścieżek (CLI `run_pre_chroot` + TUI `_execute_chroot_phase`).
 
-Tier sizing scaled by RAM: >16 GB: small=-j2, heavy=-j6 · 8-16 GB: small=-j2, heavy=-j4 · 4-8 GB: small=-j2, heavy=-j2 · ≤4 GB: small=-j1, heavy=-j4. Mapowanie w `/etc/portage/package.env`.
+Tier sizing scaled by RAM: >16 GB: small=-j2, heavy=-j6 · 8-16 GB: small=-j2, heavy=-j4 · 4-8 GB: small=-j2, heavy=-j2 · ≤4 GB: small=-j1, heavy=-j1 (dawne `-j4` odwracało progi, gentoo#13). Mapowanie w `/etc/portage/package.env`.
 
 ### Plasma/GNOME emerge flags (`lib/desktop.sh`)
 
@@ -209,7 +222,7 @@ Trzeci backend TUI obok `dialog` i `whiptail`. Statyczny binary zaszyty w repo j
 
 **Numer partycji w dual-boot NIE jest wyliczany arytmetycznie.** W GPT numer = indeks wpisu w tablicy, a skasowanie partycji zostawia DZIURĘ (Windows Disk Management, gparted i fdisk nie renumerują reszty). `sfdisk --append` wypełnia PIERWSZY WOLNY slot, nie „najwyższy + 1". Zweryfikowane na obrazie GPT z partycjami 1,2,4: stare `liczba+1` dawało 4 (partycja ISTNIEJĄCA), a `--append` utworzył numer 3 — czyli `mkfs` leciał na cudze dane, a realna partycja Gentoo zostawała niesformatowana. Dlatego `disk_plan_dualboot` robi snapshot listy partycji (`_DUALBOOT_PARTS_BEFORE`), **odracza `mkfs`**, a `_disk_resolve_appended_root` po `partprobe` bierze RÓŻNICĘ i wymaga dokładnie jednego nowego urządzenia (inaczej `die`), sprawdzając dodatkowo brak sygnatury FS (`blkid`) i rozmiar ≥ `GENTOO_MIN_SIZE_MIB`.
 
-**`validate_config` NIE jest siecią bezpieczeństwa dla ścieżki CLI** — jedynym jej wywołującym jest `tui/summary.sh`, więc `./install.sh --install --config plik` dochodzi do partycjonowania bez walidacji. Wszystko, co musi być pewne (obsługiwany `FILESYSTEM`, przynależność partycji do `TARGET_DISK`, nośnik live), sprawdzaj w `lib/disk.sh`, nie tylko w walidatorze.
+**`validate_config` nie obejmuje `--resume`** — wołają ją podsumowanie kreatora i `require_valid_config` przy `--install` (gentoo#18); konfiguracja odtworzona z dysku nie ma hashy, więc by nie przeszła. Wszystko, co musi być pewne (obsługiwany `FILESYSTEM`, przynależność partycji do `TARGET_DISK`, nośnik live), sprawdzaj w `lib/disk.sh`, nie tylko w walidatorze.
 
 **Resolver nowej partycji patrzy WYŁĄCZNIE na `TYPE=part`.** `lsblk -l` spłaszcza całe poddrzewo, więc holdery LVM/crypt/mdraid nad partycjami też się w nim znajdą — a `disk_execute_plan` woła `partprobe` tuż przed resolverem, czyli dokładnie to, co skłania udev do automatycznej aktywacji grupy woluminów nieaktywnej w chwili snapshotu. Taki węzeł dm jako „jedyne nowe urządzenie" skierowałby `mkfs` na żywy system plików.
 
@@ -293,15 +306,20 @@ Pojedynczy test = uruchom jego plik bezpośrednio (`bash tests/test_<x>.sh`). Ca
 
 - **Przeskok presetu staje na `screen_user_config`**, gdy brakuje czegoś z `ACCOUNT_VARS` (`lib/constants.sh`), a potem idzie na podsumowanie. Wstecz z tego ekranu kończy przeskok.
 - **Droga wstecz omija `screen_preset_save`** (`run_wizard`): „No” wracało tam na podsumowanie z błędami. Samo Esc nie wystarcza, bo whiptail 0.52.24 go nie obsługuje. Kody `dialog_yesno`: „No” 1, Esc 128 (gum) albo 255 (dialog).
+- **Nazwę partycji składa tylko `disk_partition <dysk> <numer>`** (`lib/disk.sh`): `/dev/sda1`, ale `/dev/nvme0n1p1`.
+- **Krok do zrobienia po pierwszym starcie idzie do `/root/POST-INSTALL-NOTES.txt`**, nie tylko przez `ewarn`: log instalacji przewija setki pakietów i nikt go potem nie czyta.
 - **Ekran nie może zgubić wartości z presetu:** zaznaczenia i podpowiedzi bierz ze zmiennej, nie ze stałej.
 - **gum dzieli `--selected` po przecinkach** — w opisach poprzedza je `\,`.
-- **`BTRFS_SUBVOLUMES`: brak zmiennej = układ domyślny (uzupełnia `config_load`), jawnie pusta = bez subwolumenów.** `mount_filesystems` rozpoznaje istniejące `@` i zapisuje je jako `@:/`. O położenie roota pytaj tylko `btrfs_root_on_subvolume()` (`lib/utils.sh`). Chroot dostaje wynik `config_save`, nie kopię `CONFIG_FILE` sprzed partycjonowania.
+- **`BTRFS_SUBVOLUMES`: brak zmiennej = układ domyślny (uzupełnia `config_load`), jawnie pusta = bez subwolumenów.** `mount_filesystems` rozpoznaje istniejące `@` i zapisuje je jako `@:/`. O położenie roota pytaj tylko `btrfs_root_on_subvolume()` (`lib/utils.sh`). **Root zawsze na `@`**: tak szukają go GRUB, fstab, initramfs i `--resume`, więc inny układ (`root:/`, brak punktu montowania, `/etc` osobno) odrzuca `btrfs_layout_problem` w kreatorze, w `validate_config` i przed ruszeniem dysku (gentoo#11). Chroot dostaje wynik `config_save`, nie kopię `CONFIG_FILE` sprzed partycjonowania.
 - **Czekanie na węzły jest w pętli `disk_execute_plan`, zaraz po `sfdisk`**, nie po niej: `mkfs` to następna pozycja tej samej listy.
 - `(( var++ ))` przy var=0 zwraca exit 1 pod `set -e` → zawsze dodawać `|| true`
 - `lib/constants.sh` używa `: "${VAR:=default}"` zamiast `readonly` żeby testy mogły nadpisywać
 - `lib/protection.sh` sprawdza `$_GENTOO_INSTALLER` — testy muszą to exportować
 - `config_save` używa `${VAR@Q}` (bash 4.4+) do bezpiecznego quotingu, tworzy plik z `umask 077` (zawiera hashe haseł)
-- `config_load` source'uje przefiltrowany plik tymczasowy (tylko znane CONFIG_VARS), nie surowy input — zapobiega injection
+- **`config_load` wykonuje tylko to, co przepuści `_config_plain_lines`:** znane CONFIG_VARS, których WARTOŚĆ też jest zwykłym tekstem (`'…'`, `$'…'`, `"…"` bez niczego do rozwinięcia, zwykłe słowo). Jedna inna linia i z pliku nie jest wczytywane nic. Samo sprawdzanie nazwy wykonywało jako root `HOSTNAME=x$(…)` z pliku podłożonego w `/tmp` (gentoo#27).
+- **Zwykły tekst też bywa wykonany później**, więc `_config_values_fit` patrzy na wartości: bash liczy `a[$(…)]` w `[[ x -le 0 ]]`, a `/etc/conf.d/*`, `/etc/default/grub` i `make.conf` są czytane jak powłoka. Nowa zmienna liczbowa idzie na listę rozmiarów, nowa z dowolnym tekstem na listę wyjątków. `validate_config` pyta o to samo, bo wartości z kreatora wczytuje dopiero chroot, już po partycjonowaniu.
+- **Plik o stałej nazwie w `/tmp` musi należeć do roota albo do osoby, która uruchomiła `sudo` lub `doas`** (`config_is_ours`), i nikt inny nie może do niego pisać. Zwykłe wartości wystarczą do szkody: inny dysk, hash cudzego hasła. Plik podany przez `--config` jest brany zawsze. Po `su` nie wiadomo, kto prosił: trzeba podać nazwę.
+- **`[[:space:]]` to nie to, na czym bash dzieli słowa:** CR, VT i FF przed `#` nie zaczynają komentarza. We wzorcach tylko spacja i tabulacja, a komentarze nie idą dalej.
 - Dialog: `2>&1 >/dev/tty` (dialog) vs `3>&1 1>&2 2>&3` (whiptail) — oba obsłużone w `lib/dialog.sh`
 - Pliki lib/ NIGDY nie są uruchamiane bezpośrednio — zawsze sourcowane
 - **`$*` vs `"$@"` vs `printf '%q '`**: Gdy komenda jest budowana jako string i później wykonywana przez `bash -c`, `$*` traci quoting argumentów ze spacjami (np. `"EFI System Partition"` → trzy osobne tokeny). Rozwiązanie: `printf '%q ' "$@"` zachowuje quoting. Dotyczy: `disk_plan_add()`, `disk_plan_add_stdin()`, `chroot_exec()`, `dialog_prgbox()`. Bezpośrednie wykonanie (`"$@"`) nie ma tego problemu.
@@ -334,7 +352,9 @@ Pojedynczy test = uruchom jego plik bezpośrednio (`bash tests/test_<x>.sh`). Ca
 - **DNS na Live ISO**: Live ISO może nie mieć skonfigurowanego DNS. `ensure_dns()` wpisuje `8.8.8.8` i `1.1.1.1`, gdy nazwy się nie rozwiązują, a sieć działa. Nie pyta pingiem (wiele sieci go odrzuca) i nigdy nie kończy instalatora: o braku sieci mówi `has_network`.
 - **Motyw dialog**: `data/dialogrc` ładowany przez `export DIALOGRC=` w `init_dialog()`. Whiptail ignoruje DIALOGRC. Gum używa `GUM_*` env vars.
 - **NIGDY `source /etc/profile` w instalatorze**: Skrypty `/etc/profile.d/` mogą odwoływać się do niezdefiniowanych zmiennych — `set -u` zabija skrypt mimo `|| true` (błąd ekspansji zachodzi PRZED wykonaniem komendy). Ponadto resetuje PATH (gum znika) i LANG. Sam `env-update` wystarczy.
+- **32-bitowe UEFI przy 64-bitowym procesorze** (tablety Atom, pierwsze Maki): `grub-install --target=x86_64-efi` kończy się tam sukcesem, a komputer nie startuje. `is_efi_32bit` odmawia na pierwszym ekranie i w `preflight_checks` (tędy idzie `--install`), także z `--force`.
 - **grub-install od 2.16 nie dodaje wpisu UEFI, gdy widzi stary o tej samej ścieżce**, choćby wskazywał partycję, której już nie ma: po ponownej instalacji na tym samym komputerze system nie wstawał, a instalator meldował sukces. Wpis rozpoznaje się po PARTUUID partycji ESP, nigdy po nazwie (`_ensure_efi_entry`, `_verify_efi_entries`).
+- **Dysk i numer partycji ESP podają `whole_disk_of` i `_esp_partition_number`**, nigdy własne wyrażenie na nazwę: takie pomijało eMMC i przy Secure Boot nie powstawał wpis dla shim, bez słowa (gentoo#11). Wpis shim sprawdza dopiero koniec fazy `secureboot` (`_verify_shim_entry`); jego brak trafia do ostatniego okna.
 - **`stage3_extract` cleanup odmontowuje ESP**: Cleanup usuwał stare pliki przy retry, ale katalog `efi/` (mount point ESP) też był łapany przez `find`. Po ekstrakcji stage3 `grub-install --efi-directory=/efi` failował. Fix: cleanup pomija `efi`, ESP re-montowany po ekstrakcji; safety net w `_execute_chroot_phase()` re-montuje ESP przed chroot.
 - **`STAGE3_FILE` unbound przy resume**: Gdy `stage3_download` checkpoint przetrwa ale faza pominięta, `STAGE3_FILE` nie ustawione. `stage3_verify()`/`stage3_extract()` używają `_find_stage3_file()` (szuka `stage3-amd64-*.tar.xz` na MOUNTPOINT).
 - **`infer_config_from_partition`**: parsowanie make.conf single-line only (nie obsługuje backslash continuation). Układ btrfs z fstab zapisuje jako `@:/:@home:/home`.

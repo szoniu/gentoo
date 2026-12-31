@@ -90,7 +90,7 @@ WWANRCEOF
     # cost (longer build for these specific packages) is small compared to OOM
     # killing cc1plus and failing the install.
     local ram_mb
-    ram_mb=$(awk '/^MemTotal:/{printf "%d", $2/1024}' /proc/meminfo 2>/dev/null) || ram_mb=4096
+    ram_mb=$(awk '/^MemTotal:/{printf "%d", $2/1024}' "${PROC_MEMINFO:-/proc/meminfo}" 2>/dev/null) || ram_mb=4096
 
     local portage_env="${MOUNTPOINT}/etc/portage/env"
     local portage_pkg_env="${MOUNTPOINT}/etc/portage/package.env"
@@ -98,7 +98,9 @@ WWANRCEOF
 
     # Tier sizing: small=very memory-hungry (qtwebengine, rust, webkit), large=just heavy (Qt6/KDE).
     # Scale by RAM but cap conservatively for the heavy tier so 16 GB systems don't OOM.
-    local small_jobs=1 heavy_jobs=4
+    # The first line is for 4 GB and less: more jobs than with 6 GB would be the wrong way
+    # round, and one cc1plus takes up to 2 GB (gentoo#13).
+    local small_jobs=1 heavy_jobs=1
     if (( ram_mb > 16384 )); then
         small_jobs=2
         heavy_jobs=6
@@ -132,9 +134,9 @@ dev-lang/spidermonkey low-memory.conf
 # and leaves the file to be merged by hand.
 llvm-core/llvm low-memory.conf
 llvm-core/clang low-memory.conf
-# gnome-base/mutter: GNOME compositor, heavy parallel C compile that OOM-killed
+# x11-wm/mutter: GNOME compositor, heavy parallel C compile that OOM-killed
 # cc1plus on the 12 GB GPD Pocket 4 (no Qt-style throttle covered it before).
-gnome-base/mutter low-memory.conf
+x11-wm/mutter low-memory.conf
 
 # Qt6 / KDE — 1-2 GB RAM per parallel cc1plus, full -j on 16-thread CPU hits OOM
 # even with 16 GB RAM (seen on AMD Ryzen 7 8840U + 16 GB: cc1plus killed during
@@ -356,8 +358,12 @@ portage_select_profile() {
 # The test compiles and links a real (if trivial) program rather than only
 # preprocessing: -E would pass on a GCC that knows the name while binutils is
 # too old to assemble the instructions it implies.
+#
+# And the compiler accepts the name of any processor, also of one that is not in this
+# computer: -march=tigerlake on an Atom compiled fine and ended in "Illegal instruction"
+# hours later (gentoo#10). So its instructions are compared with those that GCC finds here.
 portage_validate_march() {
-    local mc="/etc/portage/make.conf"
+    local mc="${MAKE_CONF:-/etc/portage/make.conf}"
     [[ -f "${mc}" ]] || return 0
 
     local march
@@ -372,16 +378,21 @@ portage_validate_march() {
         return 0
     fi
 
+    local missing=""
     if _march_compiles "${march}"; then
-        einfo "Toolchain accepts -march=${march}"
-        return 0
+        missing=$(_march_missing "${march}")
+        if [[ -z "${missing}" ]]; then
+            einfo "Toolchain accepts -march=${march}"
+            return 0
+        fi
+        ewarn "This processor does not have what -march=${march} uses: ${missing}"
+    else
+        ewarn "This GCC does not accept -march=${march} (CPU newer than the toolchain?)"
     fi
-
-    ewarn "This GCC does not accept -march=${march} (CPU newer than the toolchain?)"
 
     local candidate
     for candidate in native x86-64-v3 x86-64-v2 x86-64; do
-        if _march_compiles "${candidate}"; then
+        if _march_compiles "${candidate}" && [[ -z "$(_march_missing "${candidate}")" ]]; then
             sed -i "s/-march=${march}/-march=${candidate}/g" "${mc}"
             CPU_MARCH="${candidate}"
             export CPU_MARCH
@@ -409,6 +420,24 @@ _march_compiles() {
         gcc -march="$1" -x c - -o "${out}" &>/dev/null || rc=1
     rm -f "${out}" 2>/dev/null || true
     return "${rc}"
+}
+
+# _march_instructions — The instruction sets GCC uses with this -march, one a line
+#
+# Those it uses by itself, and those programs switch on by the macro. Not SGX, Key Locker,
+# PKU and the like: firmware switches them off, and nothing is compiled into them unasked.
+_march_instructions() {
+    gcc -march="$1" -dM -E -x c /dev/null 2>/dev/null | \
+        sed -nE 's/^#define __((AVX|AMX|SSE|SSSE|FMA|BMI|SHA|SM[34]|VAES|VPCLMUL|PCLMUL|CMPCC)[A-Z0-9_]*|AES|GFNI|F16C|ADX|LZCNT|POPCNT|MOVBE|TBM|XOP|LWP|3dNOW|3dNOW_A)__ 1$/\1/p' | sort
+}
+
+# _march_missing — What -march=$1 uses and this processor does not have
+# Nothing when GCC cannot tell what is in here: then there is nothing to compare with.
+_march_missing() {
+    local here
+    here=$(_march_instructions native) || here=""
+    if [[ -z "${here}" ]]; then return 0; fi
+    comm -23 <(_march_instructions "$1") <(printf '%s\n' "${here}") | paste -sd' '
 }
 
 # portage_install_cpuflags — Install and run cpuid2cpuflags
@@ -462,6 +491,15 @@ setup_guru_repository() {
     try "Syncing GURU overlay" emerge --sync guru
 }
 
+# _need_guru <package> — GURU for a package that is only there, whatever was chosen
+# Everything in it is ~amd64, and without the keyword emerge stops.
+_need_guru() {
+    local ENABLE_GURU="yes"
+    mkdir -p "${PORTAGE_DIR:-/etc/portage}/package.accept_keywords"
+    echo "$1 ~amd64" > "${PORTAGE_DIR:-/etc/portage}/package.accept_keywords/${1##*/}"
+    setup_guru_repository
+}
+
 # install_hyprland_ecosystem — Hyprland + waybar, wofi, mako, grim, slurp, wl-clipboard, brightnessctl
 install_hyprland_ecosystem() {
     if [[ "${ENABLE_HYPRLAND:-no}" != "yes" ]]; then
@@ -484,14 +522,12 @@ install_hyprland_ecosystem() {
     grep -qxF "gui-wm/hyprland" /etc/portage/package.unmask/hyprland 2>/dev/null || \
         echo "gui-wm/hyprland" >> /etc/portage/package.unmask/hyprland
 
-    # brightnessctl is in GURU overlay (app-misc/brightnessctl), not in ::gentoo
-    # Force-enable GURU if not already enabled (setup_guru_repository checks ENABLE_GURU)
-    local _orig_guru="${ENABLE_GURU:-no}"
-    ENABLE_GURU="yes"
-    setup_guru_repository
-    ENABLE_GURU="${_orig_guru}"
+    _need_guru app-misc/brightnessctl
 
+    # keep-keywords=n: dependencies in ::gentoo may need ~amd64 as well, and without that
+    # option emerge only says so and stops
     try "Installing Hyprland ecosystem" emerge --quiet --keep-going \
+        --autounmask-write --autounmask-continue --autounmask-keep-keywords=n \
         gui-wm/hyprland \
         gui-apps/hyprpaper gui-apps/hypridle gui-apps/hyprlock \
         gui-apps/waybar gui-apps/wofi gui-apps/mako \
@@ -1189,18 +1225,18 @@ install_surface_tools() {
     local -a pkgs=()
 
     if [[ "${ENABLE_IPTSD:-no}" == "yes" ]]; then
-        echo "dev-libs/iptsd ~amd64" >> /etc/portage/package.accept_keywords/surface-tools
-        pkgs+=("dev-libs/iptsd")
+        echo "sys-firmware/iptsd ~amd64" >> /etc/portage/package.accept_keywords/surface-tools
+        pkgs+=("sys-firmware/iptsd")
     fi
 
     if [[ "${ENABLE_SURFACE_CONTROL:-no}" == "yes" ]]; then
-        echo "sys-apps/surface-control ~amd64" >> /etc/portage/package.accept_keywords/surface-tools
-        pkgs+=("sys-apps/surface-control")
+        echo "app-misc/surface-control ~amd64" >> /etc/portage/package.accept_keywords/surface-tools
+        pkgs+=("app-misc/surface-control")
     fi
 
     if [[ ${#pkgs[@]} -gt 0 ]]; then
         try "Installing Surface tools" \
-            emerge --quiet --autounmask-write --autounmask-continue "${pkgs[@]}"
+            emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n "${pkgs[@]}"
     fi
 
     # Enable iptsd service
@@ -1235,6 +1271,28 @@ install_fingerprint_tools() {
     else
         _install_fprintd_openrc_helper
     fi
+}
+
+# _note_fprintd_openrc [root directory, for tests] — The step that is left, where it can be found
+# The warnings above are gone after the reboot, among hundreds of packages in the log, and
+# the reader was never asked for a finger (gentoo#16).
+_note_fprintd_openrc() {
+    local notes="${1:-}/root/POST-INSTALL-NOTES.txt"
+    mkdir -p "${notes%/*}"
+    touch "${notes}"; chmod 0600 "${notes}"
+    if grep -F 'fprintd-pam-setup' "${notes}" >/dev/null; then return 0; fi
+    cat >> "${notes}" << 'FPRINTEOF'
+
+=== Fingerprint reader ===
+
+fprintd is installed, but logging in with a finger is not switched on yet: with
+OpenRC that can only be tried on the running system. After the first start:
+
+  fprintd-enroll                     # as your user: save a finger
+  sudo fprintd-pam-setup --check     # says what it would do
+  sudo fprintd-pam-setup             # asks fprintd first, then edits /etc/pam.d/system-auth
+
+FPRINTEOF
 }
 
 # _install_fprintd_openrc_helper — Ship the post-boot PAM setup script (OpenRC)
@@ -1273,6 +1331,7 @@ _install_fprintd_openrc_helper() {
     ewarn "After the first boot, run:  sudo fprintd-pam-setup"
     ewarn "It verifies that fprintd actually answers on D-Bus and only then"
     ewarn "touches /etc/pam.d/system-auth. Dry run: 'fprintd-pam-setup --check'."
+    _note_fprintd_openrc
 }
 
 # _configure_fprintd_pam — Wire pam_fprintd into the auth stack
@@ -1373,11 +1432,13 @@ install_thunderbolt_tools() {
 install_sensor_tools() {
     [[ "${ENABLE_SENSORS:-no}" != "yes" ]] && return 0
     einfo "Installing IIO sensor proxy..."
-    try "Installing iio-sensor-proxy" emerge --quiet gnome-extra/iio-sensor-proxy
+    # No longer in ::gentoo
+    _need_guru gnome-extra/iio-sensor-proxy
+    try "Installing iio-sensor-proxy" emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n gnome-extra/iio-sensor-proxy
     if [[ "${INIT_SYSTEM:-systemd}" == "systemd" ]]; then
         einfo "iio-sensor-proxy auto-started via systemd/udev"
     else
-        ewarn "iio-sensor-proxy requires systemd for automatic startup"
+        rc-update add iio-sensor-proxy default &>/dev/null || ewarn "iio-sensor-proxy could not be enabled: rc-update add iio-sensor-proxy default"
     fi
 }
 
@@ -1503,17 +1564,16 @@ setup_rog_overlay() {
         try "Installing eselect-repository" emerge --quiet app-eselect/eselect-repository
     fi
 
-    # Prefer the official eselect entry, but it depends on the bundled
-    # repositories.xml — if zgentoo isn't listed there, add it by explicit
-    # git URL (like the Surface overlay) so a missing/stale repositories.xml
-    # doesn't make asusctl/supergfxctl uninstallable.
-    if eselect repository list 2>/dev/null | grep -qi 'zgentoo'; then
-        try "Enabling zGentoo overlay" eselect repository enable zgentoo
+    # The name is "zGentoo": for "zgentoo" eselect says "not in repositories.xml" and
+    # exits with 0. By its address when the list does not have it, so that a stale list
+    # does not make asusctl impossible to install.
+    if eselect repository list 2>/dev/null | grep -E '\] +zGentoo( |$)' >/dev/null; then
+        try "Enabling zGentoo overlay" eselect repository enable zGentoo
     else
         try "Adding zGentoo overlay (git)" \
-            eselect repository add zgentoo git https://github.com/Sma-Das/zGentoo.git
+            eselect repository add zGentoo git https://lab.simple-co.de/zappel/zGentoo.git
     fi
-    try "Syncing zGentoo overlay" emerge --sync zgentoo
+    try "Syncing zGentoo overlay" emerge --sync zGentoo
 }
 
 # install_rog_tools — Install asusctl and supergfxctl from zGentoo overlay
@@ -1532,7 +1592,7 @@ install_rog_tools() {
     } > /etc/portage/package.accept_keywords/asusctl
 
     try "Installing asusctl + supergfxctl" \
-        emerge --quiet --autounmask-write --autounmask-continue \
+        emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n \
         sys-power/asusctl sys-power/supergfxctl
 
     # Enable systemd services (asusctl requires systemd)

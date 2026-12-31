@@ -11,6 +11,28 @@ source "${LIB_DIR}/protection.sh"
 : "${BUILD_SWAP_TARGET_KIB:=25165824}"  # 24 GiB
 readonly BUILD_SWAP_FILE="${MOUNTPOINT:-/mnt/gentoo}/build-swap"
 
+# How big the system gets while it is built, sources and binary packages included (MiB).
+# Without a desktop 11343 MiB at the most, measured on 30.12.2026 (ext4, systemd).
+readonly BUILD_SPACE_MIB=14336 BUILD_SPACE_DESKTOP_MIB=27648
+
+# _build_swap_room — MiB the build swap may take on the disk of the new system
+#
+# It lies there until the end, next to everything that is built. On a root of 20 GiB, the
+# smallest one allowed, it used to take all but 2 GiB, and the first package ended with
+# "No space left on device" (gentoo#13). What is installed already (--resume) no longer
+# needs room. Nothing is printed when df does not know.
+_build_swap_room() {
+    local used free need="${BUILD_SPACE_MIB}"
+    if [[ "${DESKTOP_TYPE:-plasma}" != "none" || "${ENABLE_HYPRLAND:-no}" == "yes" || "${ENABLE_NOCTALIA:-no}" == "yes" ]]; then
+        need="${BUILD_SPACE_DESKTOP_MIB}"
+    fi
+    read -r used free < <(df -Pm "${BUILD_SWAP_FILE%/*}" 2>/dev/null | awk 'NR == 2 { print $3, $4 }') || true
+    [[ "${used:-}" =~ ^[0-9]+$ && "${free:-}" =~ ^[0-9]+$ ]] || return 0
+    need=$(( need - used ))
+    if (( need < 3072 )); then need=3072; fi
+    if (( free > need )); then echo $(( free - need )); else echo 0; fi
+}
+
 # ensure_build_swap — Create temporary swap if RAM is insufficient for compilation.
 # Called from the outer process before the chroot phase (both CLI run_pre_chroot
 # and TUI _execute_chroot_phase). Swap is kernel-level so it works inside chroot.
@@ -24,8 +46,8 @@ ensure_build_swap() {
     fi
 
     local mem_total_kib swap_total_kib
-    mem_total_kib=$(awk '/MemTotal/{print $2}' /proc/meminfo) || return 0
-    swap_total_kib=$(awk '/SwapTotal/{print $2}' /proc/meminfo) || true
+    mem_total_kib=$(awk '/MemTotal/{print $2}' "${PROC_MEMINFO:-/proc/meminfo}") || return 0
+    swap_total_kib=$(awk '/SwapTotal/{print $2}' "${PROC_MEMINFO:-/proc/meminfo}") || true
     : "${swap_total_kib:=0}"
 
     local available_kib=$(( mem_total_kib + swap_total_kib ))
@@ -37,12 +59,23 @@ ensure_build_swap() {
     local needed_mib=$(( (needed_kib + 1023) / 1024 ))
 
     einfo "Low build memory: $(( mem_total_kib / 1024 )) MiB RAM + $(( swap_total_kib / 1024 )) MiB swap"
-    einfo "Creating ${needed_mib} MiB temporary build swap (target $(( BUILD_SWAP_TARGET_KIB / 1024 / 1024 )) GiB total)..."
 
     if [[ -f "${BUILD_SWAP_FILE}" ]]; then
         swapoff "${BUILD_SWAP_FILE}" 2>/dev/null || true
         rm -f "${BUILD_SWAP_FILE}"
     fi
+
+    local room_mib
+    room_mib=$(_build_swap_room)
+    if [[ -n "${room_mib}" ]] && (( room_mib < needed_mib )); then
+        ewarn "The disk is small: ${needed_mib} MiB of build swap would leave no room for the system"
+        if (( room_mib < 1024 )); then
+            ewarn "Building without it. If a package fails for lack of memory, choose retry, or install on a bigger partition"
+            return 0
+        fi
+        needed_mib="${room_mib}"
+    fi
+    einfo "Creating ${needed_mib} MiB temporary build swap..."
 
     # btrfs needs a NOCOW, hole-free swapfile or swapon fails with "has
     # holes" — the old plain dd+mkswap path silently failed on every
@@ -79,7 +112,7 @@ ensure_build_swap() {
         return 0
     fi
 
-    einfo "Temporary build swap active: ${needed_mib} MiB ($(( BUILD_SWAP_TARGET_KIB / 1024 / 1024 )) GiB total)"
+    einfo "Temporary build swap active: ${needed_mib} MiB"
 }
 
 # cleanup_build_swap — Remove temporary build swap
@@ -138,27 +171,36 @@ ZRAMEOF
         # Use zram-init for OpenRC
         try "Installing zram-init" emerge --quiet sys-block/zram-init
 
-        # Configure zram-init
-        if [[ -f /etc/conf.d/zram-init ]]; then
-            cat >> /etc/conf.d/zram-init << 'ZRAMEOF'
-
-# Gentoo TUI Installer: zram swap configuration
-type0="swap"
-flag0=""
-size0="$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 2 ))K"
-mlim0=""
-back0=""
-icmp0=""
-algo0="zstd"
-labl0="zram_swap"
-uuid0=""
-ZRAMEOF
-        fi
+        _write_zram_init_conf /etc/conf.d/zram-init
 
         try "Enabling zram-init" rc-update add zram-init boot
 
         einfo "zram-init configured"
     fi
+}
+
+# _write_zram_init_conf <file> — One swap device in half of the memory, 8 GiB at most
+#
+# The same as with zram-generator. The size is a number of MiB: with "K" behind it the
+# service passed the device over, and there was no swap at all. The second device of the
+# example in that file is a /tmp of 2 GiB without exec, in place of the one from fstab.
+_write_zram_init_conf() {
+    # Not the block of an earlier version, which made no swap
+    if grep '^# Gentoo TUI Installer: .*what is above' "$1" >/dev/null 2>&1; then return 0; fi
+    cat >> "$1" << 'ZRAMEOF'
+
+# Gentoo TUI Installer: zram swap configuration (what is above is only the example)
+num_devices=1
+type0=swap
+flag0=
+size0=$(awk '/^MemTotal:/ { half = int($2 / 2048); print (half > 8192 ? 8192 : half) }' /proc/meminfo)
+mlim0=
+back0=
+icmp0=
+algo0=zstd
+labl0=zram_swap
+uuid0=
+ZRAMEOF
 }
 
 # swap_setup_file — Create and configure a swap file

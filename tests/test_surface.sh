@@ -202,7 +202,7 @@ echo "[linux-surface]" > "${fakemnt}/etc/portage/repos.conf/linux-surface.conf"
 # surface-sources keyword
 echo "sys-kernel/surface-sources ~amd64" > "${fakemnt}/etc/portage/package.accept_keywords/surface-kernel"
 # iptsd keyword
-echo "dev-libs/iptsd ~amd64" > "${fakemnt}/etc/portage/package.accept_keywords/surface-tools"
+echo "sys-firmware/iptsd ~amd64" > "${fakemnt}/etc/portage/package.accept_keywords/surface-tools"
 
 # Minimal make.conf for inference
 cat > "${fakemnt}/etc/portage/make.conf" << 'EOF'

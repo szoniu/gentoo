@@ -187,7 +187,7 @@ To set up smarter fan curves manually post-install:
      dkms autoinstall
 
 2. Userspace daemon (gpd-fan-daemon):
-     # emerge --ask dev-lang/rust virtual/cargo
+     # emerge --ask dev-lang/rust-bin
      git clone https://github.com/Cryolitia/gpd-fan-daemon
      cd gpd-fan-daemon
      cargo build --release
