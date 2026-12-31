@@ -300,7 +300,7 @@ bash tests/test_hibernation.sh   # Gdzie start szuka uśpionej sesji: własna pa
 bash tests/test_zram_openrc.sh   # Co usługa zram-init robi z naszą konfiguracją (6 assertions)
 bash tests/test_timezone.sh      # Wybrana strefa czasowa na /etc/localtime ze stage3, systemd i OpenRC (12 assertions)
 bash tests/test_openrc_clock.sh  # Zegar na OpenRC: chrony bez swclock (3 assertions)
-bash tests/test_compositors.sh   # Hyprland i niri: pakiety, konfiguracja, Waybar, konto, stary preset z Noctalią (48 assertions)
+bash tests/test_compositors.sh   # Hyprland i niri: pakiety, konfiguracja, Waybar, konto, stary preset z Noctalią (51 assertions)
 bash tests/test_overlays.sh      # Nakładki pod własną nazwą, pakiety, które są tylko w GURU, rozpoznanie przez --resume (9 assertions)
 bash tests/test_desktop_keymap.sh # Klawiatura w kreatorze, na ekranie logowania i pulpicie: nazwy konsoli i XKB, warianty, cyrylica, OpenRC (56 assertions)
 bash tests/test_kernel_config.sh # _patch_kernel_config: promocja =m→=y, brak downgrade'u, WWAN/IOSM, xe/i915, pinctrl, Framework EC, idempotencja (41 assertions)

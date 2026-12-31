@@ -81,6 +81,22 @@ assert_eq "what the user has changed stays" "mine" "$(cat "${T}/home.niri/.confi
   export SKEL_DIR="${T}/skel" USERNAME=jan; _give_config_to_user niri/config.kdl ) >/dev/null 2>&1
 assert_eq "…but it is made theirs again: the power may have gone before that" "1" "$(grep -c "jan:jan ${T}/home.niri/.config/niri$" "${T}/chown.again")"
 
+# Someone set up their dotfiles in the unfinished system: root must not write through the links
+_give() { # <home>
+    ( theirs="$1"; id() { :; }; getent() { echo "jan:x:1000:1000::${theirs}:/bin/bash"; }; chown() { echo "${*//"${theirs}/"}" >> "${theirs}.chown"; }
+      export SKEL_DIR="${T}/skel" USERNAME=jan; _give_config_to_user niri/config.kdl waybar/config.jsonc ) >/dev/null 2>&1 || echo "died "
+}
+L="${T}/linked"
+mkdir -p "${L}1" "${L}1.dotfiles"; ln -s "${L}1.dotfiles" "${L}1/.config"; _give "${L}1"
+assert_eq "~/.config is a link: nothing is written there, nothing changes hands" "0 link " \
+    "$(find "${L}1.dotfiles" -mindepth 1 | wc -l) $([[ -L "${L}1/.config" ]] && echo link) $(cat "${L}1.chown" 2>/dev/null)"
+mkdir -p "${L}2/.config" "${L}2.dotfiles"; ln -s "${L}2.dotfiles" "${L}2/.config/niri"; _give "${L}2"
+assert_eq "~/.config/niri is a link: left alone, and Waybar still gets its file" "0 link yes jan:jan .config|-R jan:jan .config/waybar" \
+    "$(find "${L}2.dotfiles" -mindepth 1 | wc -l) $([[ -L "${L}2/.config/niri" ]] && echo link) $([[ -s "${L}2/.config/waybar/config.jsonc" ]] && echo yes) $(paste -sd'|' "${L}2.chown")"
+mkdir -p "${L}3/.config/niri"; ln -s "${L}3.dotfiles/config.kdl" "${L}3/.config/niri/config.kdl"; _give "${L}3"
+assert_eq "the file is a link to what is not there yet: it stays a link" "link" \
+    "$([[ -L "${L}3/.config/niri/config.kdl" ]] && echo link)"
+
 echo "=== The power goes while a file is written ==="
 # Everything ends half way through cat: what counts is what the next run finds
 for name in hyprland niri waybar; do

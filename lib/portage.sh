@@ -898,11 +898,15 @@ _give_config_to_user() {
     if [[ -z "${USERNAME:-}" ]] || ! id "${USERNAME}" &>/dev/null; then return 0; fi
     local home file
     home=$(getent passwd "${USERNAME}" | cut -d: -f6)
+    # Links are someone's dotfiles, set up in the unfinished system before --resume.
+    # Root would write into what they point to, or put a file where the link was.
+    if [[ -L "${home}/.config" ]]; then return 0; fi
     mkdir -p "${home}/.config"
     # .config itself as well: made here it belonged to root, and no program of the
     # user could save its settings there
     chown "${USERNAME}:${USERNAME}" "${home}/.config"
     for file in "$@"; do
+        if [[ -L "${home}/.config/${file%/*}" || -L "${home}/.config/${file}" ]]; then continue; fi
         # One that is there may have been changed
         if [[ ! -e "${home}/.config/${file}" ]]; then
             _put_file "${home}/.config/${file}" < "${SKEL_DIR:-/etc/skel}/.config/${file}"
