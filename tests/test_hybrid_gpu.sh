@@ -271,6 +271,25 @@ rm -rf "${TEST_TMPDIR}"
 rm -f "${LOG_FILE}"
 
 echo ""
+echo "=== Test: ROG and TUF laptops, not mainboards (gentoo#16) ==="
+# _rog <board_name> <product_name> <chassis_type> [asus-nb-wmi] — what detect_asus_rog says
+_rog() {
+    ( export SYSFS="${TEST_TMPDIR}/sys-rog"; rm -rf "${SYSFS}"; mkdir -p "${SYSFS}/class/dmi/id"
+      echo "ASUSTeK COMPUTER INC." > "${SYSFS}/class/dmi/id/board_vendor"
+      echo "$1" > "${SYSFS}/class/dmi/id/board_name"; echo "$2" > "${SYSFS}/class/dmi/id/product_name"
+      if [[ -n "$3" ]]; then echo "$3" > "${SYSFS}/class/dmi/id/chassis_type"; fi
+      if [[ -n "${4:-}" ]]; then mkdir -p "${SYSFS}/devices/platform/$4"; fi
+      source "${LIB_DIR}/hardware.sh"; detect_asus_rog >/dev/null 2>&1; echo "${ASUS_ROG_DETECTED}" )
+}
+assert_eq "TUF mainboard in a desktop" "0" "$(_rog "TUF GAMING B650-PLUS" "System Product Name" 3)"
+assert_eq "ROG mainboard in a desktop" "0" "$(_rog "ROG STRIX X670E-E" "System Product Name" 3)"
+assert_eq "…and without a type of the case" "0" "$(_rog "TUF GAMING B650-PLUS" "System Product Name" "")"
+assert_eq "ROG laptop" "1" "$(_rog "GU605MI" "ROG Zephyrus G16" 10)"
+assert_eq "TUF laptop" "1" "$(_rog "FX507ZC" "ASUS TUF Gaming F15" 10)"
+assert_eq "ROG convertible" "1" "$(_rog "GV302XA" "ROG Flow X13" 31)"
+assert_eq "a laptop that hides the type: the driver tells" "1" "$(_rog "GU605MI" "ROG Zephyrus G16" 2 asus-nb-wmi)"
+
+echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"
 echo "Failed: ${FAIL}"

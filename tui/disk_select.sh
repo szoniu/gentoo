@@ -594,10 +594,10 @@ You will then be asked to specify partition paths."
 
             ESP_PARTITION=$(dialog_inputbox "ESP Partition" \
                 "Enter the path to the ESP partition:" \
-                "/dev/${TARGET_DISK##*/}1") || return "${TUI_BACK}"
+                "$(disk_partition "${TARGET_DISK}" 1)") || return "${TUI_BACK}"
             ROOT_PARTITION=$(dialog_inputbox "Root Partition" \
                 "Enter the path to the root partition:" \
-                "/dev/${TARGET_DISK##*/}2") || return "${TUI_BACK}"
+                "$(disk_partition "${TARGET_DISK}" 2)") || return "${TUI_BACK}"
 
             # The answer is the exit code. gum and dialog draw on stdout, so
             # "$(dialog_yesno ... && echo yes)" was never "yes" (void#37). Esc goes back.
@@ -607,7 +607,7 @@ You will then be asked to specify partition paths."
             if [[ ${answer} -eq 0 ]]; then
                 SWAP_PARTITION=$(dialog_inputbox "Swap Partition" \
                     "Enter the path to the swap partition:" \
-                    "/dev/${TARGET_DISK##*/}3") || return "${TUI_BACK}"
+                    "$(disk_partition "${TARGET_DISK}" 3)") || return "${TUI_BACK}"
                 export SWAP_PARTITION
             fi
 

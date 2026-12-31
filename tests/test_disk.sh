@@ -128,6 +128,25 @@ assert_eq "Dry-run succeeds" "0" "$?"
 rm -f "${LOG_FILE}"
 
 echo ""
+echo "=== Test: names of partitions (gentoo#16) ==="
+for pair in "/dev/sda /dev/sda2" "/dev/vdb /dev/vdb2" "/dev/nvme0n1 /dev/nvme0n1p2" "/dev/mmcblk0 /dev/mmcblk0p2"; do
+    assert_eq "second partition of ${pair% *}" "${pair#* }" "$(disk_partition "${pair% *}" 2)"
+done
+
+
+# The manual scheme offered /dev/nvme0n11, found out about on the last screen of the wizard
+_manual() {
+    ( TUI_DIR="${SCRIPT_DIR}/tui"; source "${LIB_DIR}/hardware.sh"; source "${LIB_DIR}/resume.sh"; source "${TUI_DIR}/disk_select.sh"
+      AVAILABLE_DISKS=("$1|1T|Test|nvme"); unset LIVE_MEDIUM_DISK; WINDOWS_DETECTED=0 LINUX_DETECTED=0
+      detect_live_medium() { :; }; ensure_live_medium_detected() { :; }; resume_disk() { :; }; einfo() { :; }
+      dialog_menu() { if [[ "$1" == *Scheme* ]]; then echo manual; else echo "/dev/${AVAILABLE_DISKS[0]%%|*}"; fi; }
+      dialog_msgbox() { :; }; dialog_yesno() { return 0; }; dialog_inputbox() { echo "$3"; }
+      screen_disk_select </dev/null >/dev/null 2>&1; echo "${ESP_PARTITION} ${ROOT_PARTITION} ${SWAP_PARTITION}" )
+}
+assert_eq "manual scheme on NVMe" "/dev/nvme0n1p1 /dev/nvme0n1p2 /dev/nvme0n1p3" "$(_manual nvme0n1)"
+assert_eq "manual scheme on SATA" "/dev/sda1 /dev/sda2 /dev/sda3" "$(_manual sda)"
+
+echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"
 echo "Failed: ${FAIL}"

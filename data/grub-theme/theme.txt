@@ -45,5 +45,5 @@ terminal-font: "Unifont Regular 16"
     align = "center"
     color = "#666666"
     font = "Unifont Regular 16"
-    text = "Use \xe2\x86\x91 and \xe2\x86\x93 to select, Enter to boot"
+    text = "Use the arrow keys to select, Enter to boot"
 }
