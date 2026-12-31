@@ -49,7 +49,8 @@ for _init in openrc systemd; do
     assert_eq "${_init}: a regular file" "0 ../usr/share/zoneinfo/Europe/Warsaw" "$(_zone "${_init}" Europe/Warsaw file)"
     assert_eq "${_init}: nothing there" "0 ../usr/share/zoneinfo/America/Argentina/Ushuaia" "$(_zone "${_init}" America/Argentina/Ushuaia none)"
 done
-assert_eq "systemd: the hardware clock is tried, and its failure (above) ends nothing" "hwclock" "$(_zone systemd UTC >/dev/null; cat "${T}/hwclock")"
+assert_eq "the hardware clock is tried with both, and its failure (above) ends nothing" "hwclock hwclock" \
+    "$(_zone systemd UTC >/dev/null; cat "${T}/hwclock") $(_zone openrc UTC >/dev/null; cat "${T}/hwclock" 2>/dev/null)"
 assert_eq "none chosen: UTC" "0 ../usr/share/zoneinfo/UTC" "$(_zone openrc "")"
 
 echo ""
