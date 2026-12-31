@@ -85,8 +85,8 @@ Jeśli `shimx64.efi` nie znaleziony — sprawdza czy `sys-boot/shim` zainstalowa
 2. Generuje klucze MOK (`openssl req -new -x509`, RSA 2048, 100 lat) w `/root/secureboot/`
 3. Konfiguruje Portage: `USE="secureboot"` dla `installkernel`, `SECUREBOOT_SIGN_KEY/CERT` w make.conf
 4. Podpisuje istniejące kernele (`sbsign`)
-5. Instaluje shim na ESP (`shimx64.efi` + `mmx64.efi`) i tworzy wpis EFI "Gentoo (Secure Boot)"
-6. Podpisuje GRUB (`grubx64.efi`)
+5. Instaluje shim na ESP (`shimx64.efi` + `mmx64.efi`) i tworzy wpis EFI "Gentoo (Secure Boot)". W Gentoo pakiet kładzie go jako `/usr/share/shim/BOOTX64.EFI`, nie `shimx64.efi` (`_find_shim`)
+6. Buduje GRUB z sekcją SBAT i podpisuje go (`grubx64.efi`). Poziom SBAT bierze z pliku, który przyszedł z GRUB-em (`/usr/lib/grub/x86_64-efi/sbat.csv`): shim odrzuca niższy niż ten, który zna
 7. Kolejkuje MOK enrollment (`mokutil --import`, password: gentoo)
 
 **Faza instalacji**: Checkpoint `secureboot` po `bootloader`, przed `swap_setup`. W `_do_chroot_phases()` w `install.sh`.

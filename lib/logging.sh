@@ -18,9 +18,11 @@ _log() {
     # Log to file (no colors)
     echo "[${timestamp}] [${level}] ${msg}" >> "${LOG_FILE}" 2>/dev/null
 
-    # Log to stderr (with colors if terminal)
+    # Log to stderr (with colors if terminal). Of the message only \n means something:
+    # echo -e turned \EFI\gentoo into an escape character and "FI\gentoo", in a command
+    # the user is told to copy.
     if [[ -t 2 ]]; then
-        echo -e "${color}[${level}]${RESET} ${msg}" >&2
+        printf '%b[%s]%b %s\n' "${color}" "${level}" "${RESET}" "${msg//\\n/$'\n'}" >&2
     else
         echo "[${level}] ${msg}" >&2
     fi

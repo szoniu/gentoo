@@ -82,6 +82,8 @@ secureboot_setup() {
     # 7. Queue MOK enrollment (password: gentoo)
     _enroll_mok "${key_dir}"
 
+    _verify_shim_entry
+
     einfo "Secure Boot setup complete"
     if is_secureboot_active; then
         einfo "At first reboot: MokManager will appear → Enroll MOK → password: gentoo"
@@ -123,11 +125,18 @@ _rebuild_grub_with_sbat() {
     local priv="${key_dir}/MOK.priv"
     local cert="${key_dir}/MOK.pem"
     local efi_dir="/efi/EFI/gentoo"
-    local sbat_csv="/usr/share/grub/sbat.csv"
-
-    # Create SBAT metadata if missing
-    if [[ ! -f "${sbat_csv}" ]]; then
-        mkdir -p /usr/share/grub
+    # The one that came with this GRUB. Its number says which holes are closed, and shim
+    # refuses a GRUB below the level it knows: 4, written here for good, is refused where
+    # the firmware has already been told 5 (shim 16.1 brings that with it).
+    local sbat_csv="${SYS_ROOT:-}/usr/lib/grub/x86_64-efi/sbat.csv"
+    local work
+    work=$(mktemp -d "${TMPDIR:-/tmp}/gentoo-grub.XXXXXX")
+    if [[ ! -s "${sbat_csv}" ]]; then
+        ewarn "This GRUB does not say its SBAT level, so it gets 4. A newer shim may refuse to start it: then switch Secure Boot off"
+        # Shown again in the last window
+        { printf '%s\t%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" \
+            "SBAT level of GRUB for Secure Boot: if it does not start, switch Secure Boot off" >> "${SKIPPED_LOG:-/dev/null}"; } 2>/dev/null || true
+        sbat_csv="${work}/sbat.csv"
         cat > "${sbat_csv}" << 'SBATEOF'
 sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md
 grub,4,Free Software Foundation,grub,2.12,https://www.gnu.org/software/grub/
@@ -135,7 +144,7 @@ SBATEOF
     fi
 
     einfo "Rebuilding GRUB with SBAT section..."
-    local grub_tmp="/tmp/grubx64-sbat.efi"
+    local grub_tmp="${work}/grubx64.efi"
 
     # Embed a REDIRECT STUB, not the full /boot/grub/grub.cfg. Baking the real
     # menu into the signed standalone freezes it: every later kernel update
@@ -144,10 +153,9 @@ SBATEOF
     # is no way to add them without rebuilding+resigning the .efi by hand).
     # The stub just points GRUB at the on-disk grub.cfg — which stays live.
     # grub.cfg itself need not be signed: shim verifies the GRUB binary and the
-    # kernel, not the config. `set prefix` at the external grub dir lets the
-    # external config's `insmod` (gfxterm/png/theme) load modules from disk, so
-    # the graphical menu keeps working too — not just a bare text console.
-    local root_uuid grub_dir stub="/tmp/grub-redirect.cfg"
+    # kernel, not the config. `set prefix` at the external grub dir is where the
+    # theme and the fonts are, and with Secure Boot off also the modules.
+    local root_uuid grub_dir stub="${work}/grub.cfg"
     root_uuid=$(get_uuid "${ROOT_PARTITION}")
     if btrfs_root_on_subvolume; then
         grub_dir="/@/boot/grub"   # root lives on subvol @; GRUB sees the top tree
@@ -160,11 +168,15 @@ set prefix=(\$root)${grub_dir}
 configfile (\$root)${grub_dir}/grub.cfg
 STUBEOF
 
+    # With Secure Boot on, GRUB takes no module from the disk, only what is built in here.
+    # The second line is what grub-mkconfig asks for with insmod or by a command: without
+    # it every start stopped at "prohibited by secure boot policy, press any key", and the
+    # entry of Windows had no chainloader.
+    local modules="part_gpt part_msdos fat ext2 btrfs xfs normal boot linux search search_fs_uuid search_fs_file configfile echo test"
+    modules+=" gzio all_video efi_gop video_bochs video_cirrus font gfxterm gfxmenu png jpeg tga loadenv chain efifwsetup bli gettext reboot halt sleep"
     try "Building standalone GRUB with SBAT" \
         grub-mkstandalone --format=x86_64-efi --output="${grub_tmp}" \
-        --sbat="${sbat_csv}" \
-        --modules="part_gpt part_msdos fat ext2 btrfs xfs normal boot linux search search_fs_uuid search_fs_file configfile echo test" \
-        "boot/grub/grub.cfg=${stub}"
+        --sbat="${sbat_csv}" --modules="${modules}" "boot/grub/grub.cfg=${stub}"
 
     # Sign with MOK key
     try "Signing GRUB with SBAT" \
@@ -173,7 +185,7 @@ STUBEOF
     # Replace on ESP
     mkdir -p "${efi_dir}"
     cp "${grub_tmp}" "${efi_dir}/grubx64.efi"
-    rm -f "${grub_tmp}" "${stub}"
+    rm -rf "${work}"
 
     einfo "GRUB rebuilt with SBAT and signed"
 }
@@ -201,6 +213,20 @@ _sign_kernels() {
     done
 }
 
+# _find_shim — Where the package has put it
+#
+# sys-boot/shim in Gentoo (15.8 and 16.1) installs /usr/share/shim/BOOTX64.EFI. Only
+# shimx64.efi was looked for, so it was never found, and with Secure Boot on the finished
+# system did not start. In other packages it is shimx64.efi.
+_find_shim() {
+    local dir found
+    for dir in /usr/share/shim /usr/lib/shim /usr/lib64/shim /usr/share/shim-signed /usr/lib/shim-signed; do
+        [[ -d "${SYS_ROOT:-}${dir}" ]] || continue
+        found=$(find -L "${SYS_ROOT:-}${dir}" -type f \( -iname 'shimx64.efi' -o -iname 'bootx64.efi' \) 2>/dev/null | LC_ALL=C sort) || true
+        if [[ -n "${found}" ]]; then echo "${found%%$'\n'*}"; return 0; fi
+    done
+}
+
 # _setup_shim — Install shim and signed GRUB on ESP
 _setup_shim() {
     local key_dir="$1"
@@ -210,44 +236,12 @@ _setup_shim() {
 
     mkdir -p "${efi_dir}"
 
-    # Find shim binaries. Gentoo's sys-boot/shim installs under /usr/share/shim/
-    # with a versioned subdir (e.g. /usr/share/shim/15.8/shimx64.efi), but a few
-    # other paths exist depending on USE flags and overlays. Search broadly.
-    local shim_src=""
-    local mm_src=""
-    local search_root
-    for search_root in /usr/share/shim /usr/lib/shim /usr/lib64/shim \
-                       /usr/share/shim-signed /usr/lib/shim-signed \
-                       /usr/share/secureboot/shim; do
-        [[ -d "${search_root}" ]] || continue
-        shim_src=$(find "${search_root}" -name 'shimx64.efi' 2>/dev/null | head -1) || true
-        [[ -n "${shim_src}" ]] && break
-    done
-
-    # If not found anywhere — verify the package is installed at all
-    if [[ -z "${shim_src}" ]]; then
-        if ! ls /var/db/pkg/sys-boot/shim-* &>/dev/null; then
-            ewarn "sys-boot/shim package not installed — retrying emerge"
-            try "Re-installing shim" emerge --quiet --usepkg=n sys-boot/shim || true
-            # Search again post-emerge
-            for search_root in /usr/share/shim /usr/lib/shim /usr/lib64/shim; do
-                [[ -d "${search_root}" ]] || continue
-                shim_src=$(find "${search_root}" -name 'shimx64.efi' 2>/dev/null | head -1) || true
-                [[ -n "${shim_src}" ]] && break
-            done
-        fi
-    fi
-
-    # Last resort: dump where shim package thinks its files are
-    if [[ -z "${shim_src}" ]] && command -v qfile &>/dev/null; then
-        shim_src=$(qfile -Cf sys-boot/shim 2>/dev/null | grep -E 'shimx64\.efi$' | head -1) || true
-    fi
-    if [[ -z "${shim_src}" ]]; then
-        local contents
-        contents=$(ls /var/db/pkg/sys-boot/shim-*/CONTENTS 2>/dev/null | head -1) || true
-        if [[ -n "${contents}" ]]; then
-            shim_src=$(awk '/shimx64\.efi/ {print $2; exit}' "${contents}") || true
-        fi
+    local shim_src mm_src=""
+    shim_src=$(_find_shim)
+    if [[ -z "${shim_src}" ]] && ! compgen -G "${SYS_ROOT:-}/var/db/pkg/sys-boot/shim-*" >/dev/null; then
+        ewarn "sys-boot/shim package not installed — retrying emerge"
+        try "Re-installing shim" emerge --quiet --usepkg=n sys-boot/shim || true
+        shim_src=$(_find_shim)
     fi
 
     if [[ -n "${shim_src}" ]]; then
@@ -259,8 +253,8 @@ _setup_shim() {
 
     if [[ -z "${shim_src}" ]]; then
         ewarn "shim EFI binary not found — Secure Boot chainloading may not work"
-        ewarn "Manual fix post-install: emerge sys-boot/shim, find shimx64.efi,"
-        ewarn "  cp to ${efi_dir}/shimx64.efi, efibootmgr --create with shim loader"
+        ewarn "Manual fix post-install: emerge sys-boot/shim, cp /usr/share/shim/BOOTX64.EFI"
+        ewarn "  to ${efi_dir}/shimx64.efi, efibootmgr --create with shim loader"
         return 0
     fi
 
@@ -275,37 +269,58 @@ _setup_shim() {
             sbsign --key "${priv}" --cert "${cert}" --output "${grub_efi}" "${grub_efi}"
     fi
 
-    # Create EFI boot entry for shim (chainloads signed GRUB)
-    if command -v efibootmgr &>/dev/null; then
-        # Find ESP disk and partition number
-        local esp_dev="${ESP_PARTITION:-}"
-        if [[ -n "${esp_dev}" ]]; then
-            local esp_disk esp_partnum
-            if [[ "${esp_dev}" =~ ^(/dev/nvme[0-9]+n[0-9]+)p([0-9]+)$ ]]; then
-                esp_disk="${BASH_REMATCH[1]}"
-                esp_partnum="${BASH_REMATCH[2]}"
-            elif [[ "${esp_dev}" =~ ^(/dev/[a-z]+)([0-9]+)$ ]]; then
-                esp_disk="${BASH_REMATCH[1]}"
-                esp_partnum="${BASH_REMATCH[2]}"
-            fi
-
-            if [[ -n "${esp_disk:-}" && -n "${esp_partnum:-}" ]]; then
-                # Remove existing "Gentoo (Secure Boot)" entries
-                local bootnum
-                while bootnum=$(efibootmgr 2>/dev/null | grep -i "Gentoo (Secure Boot)" | \
-                    sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\).*/\1/p' | head -1) && [[ -n "${bootnum}" ]]; do
-                    efibootmgr --delete-bootnum --bootnum "${bootnum}" &>/dev/null || break
-                done
-
-                try "Creating Secure Boot EFI entry" \
-                    efibootmgr --create --disk "${esp_disk}" --part "${esp_partnum}" \
-                    --label "Gentoo (Secure Boot)" \
-                    --loader "\\EFI\\gentoo\\shimx64.efi"
-            fi
-        fi
-    fi
+    _ensure_shim_entry
 
     einfo "Shim installed on ESP"
+}
+
+# _ensure_shim_entry — The firmware starts shim from THIS ESP, before anything else
+#
+# With Secure Boot on it is the only loader the firmware accepts: the entry "Gentoo"
+# points to a GRUB signed with our own key. Without this one the computer does not start,
+# and there is no MokManager to repair it with. An ESP on eMMC (/dev/mmcblk0p1) used to be
+# passed over without a word (gentoo#11).
+_ensure_shim_entry() {
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then return 0; fi
+    local loader='\EFI\gentoo\shimx64.efi' number disk old new entry
+    number=$(_esp_partition_number)
+    disk=$(whole_disk_of "${ESP_PARTITION:-}")
+    [[ -n "${number}" ]] || return 0
+    # Made anew, because a new one is put first in the order. The old ones go only when it
+    # is there, and only ours: other installations have entries with the same name.
+    old=$(_efi_entries_here | grep -iF "${loader}") || old=""
+    try "Creating Secure Boot EFI entry" \
+        efibootmgr -q -c -d "${disk}" -p "${number}" -L "Gentoo (Secure Boot)" -l "${loader}"
+    new=$(_efi_entries_here | grep -iF "${loader}") || new=""
+    [[ "$(grep -c . <<< "${new}")" -gt "$(grep -c . <<< "${old}")" ]] || return 0
+    while IFS= read -r entry; do
+        if [[ "${entry}" =~ ^Boot([0-9A-Fa-f]{4}) ]]; then
+            efibootmgr -q -b "${BASH_REMATCH[1]}" -B 2>/dev/null || true
+        fi
+    done <<< "${old}"
+}
+
+# _verify_shim_entry — Last step of the phase, also when no shim was found at all
+_verify_shim_entry() {
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then return 0; fi
+    local loader='\EFI\gentoo\shimx64.efi' number disk entries
+    if ! entries=$(_efi_entries_here); then
+        ewarn "Cannot check whether the firmware has an entry for shim. Before you switch Secure Boot on, look for 'Gentoo (Secure Boot)' in: efibootmgr"
+        return 0
+    fi
+    if grep -iF "${loader}" <<< "${entries}" >/dev/null; then
+        einfo "Gentoo (Secure Boot) EFI entry present"
+        return 0
+    fi
+    number=$(_esp_partition_number)
+    disk=$(whole_disk_of "${ESP_PARTITION:-}")
+    eerror "There is no UEFI boot entry for shim: with Secure Boot on, this computer will NOT start."
+    eerror "Leave Secure Boot off until you have added it: efibootmgr -c -d ${disk:-DISK} -p ${number:-NUMBER} -L 'Gentoo (Secure Boot)' -l '${loader}'"
+    # Shown again in the last window
+    if [[ -n "${SKIPPED_LOG:-}" ]]; then
+        { printf '%s\t%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" \
+            "UEFI boot entry for Secure Boot: leave Secure Boot off until it is added" >> "${SKIPPED_LOG}"; } 2>/dev/null || true
+    fi
 }
 
 # _enroll_mok — Queue MOK key for enrollment at next reboot
