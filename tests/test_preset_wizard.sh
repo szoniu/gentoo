@@ -181,6 +181,16 @@ EXTRA_PACKAGES=""
 screen_extra_packages >/dev/null 2>&1
 assert_eq "preset z jawnie pustą listą zostaje pusty" "" "${EXTRA_PACKAGES}"
 
+EXTRA_PACKAGES="" ENABLE_HYPRLAND=yes ENABLE_NIRI=no
+screen_extra_packages >/dev/null 2>&1
+assert_eq "Hyprland z presetu zostaje, niri się nie dopisuje" "yes no" "${ENABLE_HYPRLAND} ${ENABLE_NIRI}"
+( dialog_checklist() { echo '"niri-ecosystem"'; }; screen_extra_packages >/dev/null 2>&1
+  echo "${ENABLE_HYPRLAND} ${ENABLE_NIRI}" ) > "${T:-/tmp}/wybor.$$"
+assert_eq "odznaczenie wyłącza, zaznaczenie włącza" "no yes" "$(cat "${T:-/tmp}/wybor.$$"; rm -f "${T:-/tmp}/wybor.$$")"
+( DESKTOP_TYPE=none; screen_extra_packages >/dev/null 2>&1; echo "${ENABLE_HYPRLAND}" ) > "${T:-/tmp}/wybor.$$"
+assert_eq "bez pulpitu opcji nie ma na liście, więc wybór zostaje" "yes" "$(cat "${T:-/tmp}/wybor.$$"; rm -f "${T:-/tmp}/wybor.$$")"
+unset ENABLE_HYPRLAND ENABLE_NIRI
+
 EXTRA_PACKAGES="git lsof"
 dialog_inputbox() { return 1; }
 _rc=0; screen_extra_packages >/dev/null 2>&1 || _rc=$?

@@ -23,7 +23,7 @@ readonly BUILD_SPACE_MIB=14336 BUILD_SPACE_DESKTOP_MIB=27648
 # needs room. Nothing is printed when df does not know.
 _build_swap_room() {
     local used free need="${BUILD_SPACE_MIB}"
-    if [[ "${DESKTOP_TYPE:-plasma}" != "none" || "${ENABLE_HYPRLAND:-no}" == "yes" || "${ENABLE_NOCTALIA:-no}" == "yes" ]]; then
+    if [[ "${DESKTOP_TYPE:-plasma}" != "none" || "${ENABLE_HYPRLAND:-no}" == "yes" || "${ENABLE_NIRI:-no}" == "yes" ]]; then
         need="${BUILD_SPACE_DESKTOP_MIB}"
     fi
     read -r used free < <(df -Pm "${BUILD_SWAP_FILE%/*}" 2>/dev/null | awk 'NR == 2 { print $3, $4 }') || true

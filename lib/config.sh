@@ -60,7 +60,11 @@ _config_plain_lines() {
         name="${line#"${line%%[![:space:]]*}"}"
         if [[ "${name}" =~ ^export[[:space:]]+(.*)$ ]]; then name="${BASH_REMATCH[1]}"; fi
         name="${name%%[!A-Za-z0-9_]*}"
-        if [[ " ${CONFIG_VARS[*]} " != *" ${name} "* ]]; then
+        if [[ " ${RETIRED_VARS[*]} " == *" ${name} "* ]]; then
+            if [[ "${name}" == ENABLE_NOCTALIA && "${line#*=}" =~ ^[\"\']?yes ]]; then
+                ewarn "Noctalia is no longer installed by this installer (line ${line_num} skipped). There is Hyprland or niri instead, among the extra packages"
+            fi
+        elif [[ " ${CONFIG_VARS[*]} " != *" ${name} "* ]]; then
             ewarn "Unknown variable at line ${line_num}: ${name} (skipping)"
         elif [[ "${line}" =~ ${assignment} ]]; then
             printf '%s=%s\n' "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"

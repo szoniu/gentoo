@@ -491,38 +491,43 @@ setup_guru_repository() {
     try "Syncing GURU overlay" emerge --sync guru
 }
 
-# _need_guru <package> — GURU for a package that is only there, whatever was chosen
+# _need_guru <packages> — GURU for packages that are only there, whatever was chosen
 # Everything in it is ~amd64, and without the keyword emerge stops.
 _need_guru() {
-    local ENABLE_GURU="yes"
+    local ENABLE_GURU="yes" pkg
     mkdir -p "${PORTAGE_DIR:-/etc/portage}/package.accept_keywords"
-    echo "$1 ~amd64" > "${PORTAGE_DIR:-/etc/portage}/package.accept_keywords/${1##*/}"
+    for pkg in "$@"; do
+        echo "${pkg} ~amd64" > "${PORTAGE_DIR:-/etc/portage}/package.accept_keywords/${pkg##*/}"
+    done
     setup_guru_repository
 }
 
-# install_hyprland_ecosystem — Hyprland + waybar, wofi, mako, grim, slurp, wl-clipboard, brightnessctl
+# install_hyprland_ecosystem — Hyprland + waybar, wofi, mako, foot, grim, slurp, wl-clipboard, brightnessctl
 install_hyprland_ecosystem() {
     if [[ "${ENABLE_HYPRLAND:-no}" != "yes" ]]; then
         return 0
     fi
     einfo "Installing Hyprland ecosystem..."
+    local portage="${PORTAGE_DIR:-/etc/portage}"
 
     # Hyprland wymaga hyproverlay (masked w ::gentoo od 2026-02-09)
     try "Installing eselect-repository" emerge --quiet app-eselect/eselect-repository
     eselect repository enable hyproverlay 2>/dev/null || true
     try "Syncing hyproverlay" emerge --sync hyproverlay
 
-    mkdir -p /etc/portage/package.accept_keywords
-    grep -qxF "*/*::hyproverlay ~amd64" /etc/portage/package.accept_keywords/hyproverlay 2>/dev/null || \
-        echo "*/*::hyproverlay ~amd64" >> /etc/portage/package.accept_keywords/hyproverlay
+    mkdir -p "${portage}/package.accept_keywords"
+    grep -qxF "*/*::hyproverlay ~amd64" "${portage}/package.accept_keywords/hyproverlay" 2>/dev/null || \
+        echo "*/*::hyproverlay ~amd64" >> "${portage}/package.accept_keywords/hyproverlay"
     # hyprlock requires dev-cpp/sdbus-c++ ~amd64 (masked in ::gentoo)
-    grep -qxF "dev-cpp/sdbus-c++ ~amd64" /etc/portage/package.accept_keywords/hyproverlay 2>/dev/null || \
-        echo "dev-cpp/sdbus-c++ ~amd64" >> /etc/portage/package.accept_keywords/hyproverlay
-    mkdir -p /etc/portage/package.unmask
-    grep -qxF "gui-wm/hyprland" /etc/portage/package.unmask/hyprland 2>/dev/null || \
-        echo "gui-wm/hyprland" >> /etc/portage/package.unmask/hyprland
+    grep -qxF "dev-cpp/sdbus-c++ ~amd64" "${portage}/package.accept_keywords/hyproverlay" 2>/dev/null || \
+        echo "dev-cpp/sdbus-c++ ~amd64" >> "${portage}/package.accept_keywords/hyproverlay"
+    mkdir -p "${portage}/package.unmask"
+    # Also read by --resume when the configuration is lost (_infer_guru_and_compositors)
+    grep -qxF "gui-wm/hyprland" "${portage}/package.unmask/hyprland" 2>/dev/null || \
+        echo "gui-wm/hyprland" >> "${portage}/package.unmask/hyprland"
 
     _need_guru app-misc/brightnessctl
+    _waybar_flags
 
     # keep-keywords=n: dependencies in ::gentoo may need ~amd64 as well, and without that
     # option emerge only says so and stops
@@ -530,108 +535,86 @@ install_hyprland_ecosystem() {
         --autounmask-write --autounmask-continue --autounmask-keep-keywords=n \
         gui-wm/hyprland \
         gui-apps/hyprpaper gui-apps/hypridle gui-apps/hyprlock \
-        gui-apps/waybar gui-apps/wofi gui-apps/mako \
+        gui-apps/waybar gui-apps/wofi gui-apps/mako gui-terms/foot \
         gui-apps/grim gui-apps/slurp gui-apps/wl-clipboard \
         app-misc/brightnessctl
+
+    _write_hyprland_config
+    _write_waybar_config
+    _give_config_to_user hypr/hyprland.lua waybar/config.jsonc
 
     einfo "Hyprland ecosystem installed"
 }
 
-# install_noctalia_shell — Install Noctalia Shell + Wayland compositor from GURU
-install_noctalia_shell() {
-    if [[ "${ENABLE_NOCTALIA:-no}" != "yes" ]]; then
+# install_niri_ecosystem — niri + waybar, wofi, mako, foot, swaylock, wl-clipboard, brightnessctl
+install_niri_ecosystem() {
+    if [[ "${ENABLE_NIRI:-no}" != "yes" ]]; then
         return 0
     fi
+    einfo "Installing niri ecosystem..."
 
-    local compositor="${NOCTALIA_COMPOSITOR:-hyprland}"
-    einfo "Installing Noctalia Shell with ${compositor}..."
+    # The keywords of niri are also read by --resume (_infer_guru_and_compositors)
+    _need_guru gui-wm/niri gui-apps/xwayland-satellite app-misc/brightnessctl
+    _waybar_flags
 
-    # It is only there. The wizard switches GURU on, a config file may not
-    if [[ "${ENABLE_GURU:-no}" != "yes" ]]; then
-        ENABLE_GURU=yes
-        setup_guru_repository
+    # niri starts xwayland-satellite by itself; without it no X11 program runs
+    try "Installing niri ecosystem" emerge --quiet --keep-going \
+        --autounmask-write --autounmask-continue --autounmask-keep-keywords=n \
+        gui-wm/niri gui-apps/xwayland-satellite \
+        gui-apps/waybar gui-apps/wofi gui-apps/mako gui-terms/foot \
+        gui-apps/swaylock gui-apps/wl-clipboard \
+        app-misc/brightnessctl
+
+    _write_niri_config
+    _write_waybar_config
+    _give_config_to_user niri/config.kdl waybar/config.jsonc
+
+    einfo "niri ecosystem installed"
+}
+
+# _waybar_flags — The modules that our configuration of the bar uses
+_waybar_flags() {
+    mkdir -p "${PORTAGE_DIR:-/etc/portage}/package.use"
+    echo "gui-apps/waybar network niri pipewire tray" > "${PORTAGE_DIR:-/etc/portage}/package.use/waybar"
+}
+
+# _put_file <file> — From stdin, whole or not at all: a file that is there counts as finished
+_put_file() {
+    mkdir -p "${1%/*}"
+    cat > "$1.new"
+    sync -f "$1.new" 2>/dev/null || true
+    mv "$1.new" "$1"
+}
+
+# _write_waybar_config — One file for both compositors: the module of the other one stays empty
+_write_waybar_config() {
+    local file="${SKEL_DIR:-/etc/skel}/.config/waybar/config.jsonc"
+    if [[ -f "${file}" ]]; then return 0; fi
+    # Words, not icons: the font with the icons is a package of its own
+    _put_file "${file}" << 'WAYBAREOF'
+{
+    "layer": "top",
+    "spacing": 12,
+    "modules-left": ["hyprland/workspaces", "niri/workspaces"],
+    "modules-center": ["clock"],
+    "modules-right": ["tray", "network", "wireplumber", "battery"],
+    "clock": { "format": "{:L%a %d %b  %H:%M}", "tooltip-format": "{calendar}" },
+    "network": { "format-wifi": "{essid} {signalStrength}%", "format-ethernet": "{ifname}", "format-disconnected": "offline" },
+    "wireplumber": { "format": "vol {volume}%", "format-muted": "muted" },
+    "battery": { "format": "bat {capacity}%", "format-charging": "bat {capacity}% +" }
+}
+WAYBAREOF
+}
+
+# _write_hyprland_config — Since 0.55 it is configured in Lua and does not look for hyprland.conf
+_write_hyprland_config() {
+    local file="${SKEL_DIR:-/etc/skel}/.config/hypr/hyprland.lua" sound=""
+    if [[ -f "${file}" ]]; then return 0; fi
+    if [[ "${INIT_SYSTEM:-systemd}" == "openrc" ]]; then
+        sound=$'\n''hl.on("hyprland.start", function() hl.exec_cmd("gentoo-pipewire-launcher") end)'
     fi
-
-    # Accept ~amd64 for all GURU packages (Noctalia, niri and their dependencies)
-    mkdir -p /etc/portage/package.accept_keywords
-    echo "*/*::guru ~amd64" > /etc/portage/package.accept_keywords/guru
-    # Read by --resume when the configuration is lost (_infer_from_guru_noctalia)
-    printf '%s\n' "# Noctalia with ${compositor}" "gui-apps/noctalia ~amd64" > /etc/portage/package.accept_keywords/noctalia
-
-    # Install selected Wayland compositor
-    _install_noctalia_compositor "${compositor}"
-
-    # Version 5 is a program of its own, no longer a configuration for quickshell, and the
-    # package lost "-shell" in its name. Clipboard history and night light are built in.
-    # keep-keywords=n: its dependencies in ::gentoo need ~amd64 as well (dev-cpp/sdbus-c++
-    # for 5.8), and without that option emerge only says so and stops.
-    try "Installing Noctalia" emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n gui-apps/noctalia
-
-    # Configure compositor to launch Noctalia Shell
-    _configure_noctalia_autostart "${compositor}"
-}
-
-# _install_noctalia_compositor — Install the selected Wayland compositor
-_install_noctalia_compositor() {
-    local compositor="$1"
-
-    case "${compositor}" in
-        hyprland)
-            # Hyprland was masked in ::gentoo (2026-02-09) and moved to hyproverlay
-            einfo "Enabling hyproverlay repository for Hyprland..."
-            try "Installing eselect-repository" emerge --quiet app-eselect/eselect-repository
-            eselect repository enable hyproverlay 2>/dev/null || true
-            try "Syncing hyproverlay" emerge --sync hyproverlay
-            # Accept ~amd64 for all hyproverlay packages (hyprland + all deps)
-            mkdir -p /etc/portage/package.accept_keywords
-            grep -qxF "*/*::hyproverlay ~amd64" /etc/portage/package.accept_keywords/hyproverlay 2>/dev/null || \
-                echo "*/*::hyproverlay ~amd64" >> /etc/portage/package.accept_keywords/hyproverlay
-            # Unmask hyprland (masked in ::gentoo profiles but available from hyproverlay)
-            mkdir -p /etc/portage/package.unmask
-            grep -qxF "gui-wm/hyprland" /etc/portage/package.unmask/hyprland 2>/dev/null || \
-                echo "gui-wm/hyprland" >> /etc/portage/package.unmask/hyprland
-            try "Installing Hyprland" emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n gui-wm/hyprland
-            ;;
-        niri)
-            mkdir -p /etc/portage/package.accept_keywords
-            echo "gui-wm/niri ~amd64" > /etc/portage/package.accept_keywords/niri
-            try "Installing Niri" emerge --quiet --autounmask-write --autounmask-continue --autounmask-keep-keywords=n gui-wm/niri
-            ;;
-        sway)
-            try "Installing Sway" emerge --quiet gui-wm/sway
-            ;;
-        *)
-            ewarn "Unknown compositor: ${compositor}, skipping"
-            ;;
-    esac
-}
-
-# _add_line <file> <line> — Once: with two of them the shell would be started twice
-_add_line() {
-    if grep -xF -- "$2" "$1" >/dev/null 2>&1; then return 0; fi
-    # A last line without its end would swallow ours
-    if [[ -n "$(tail -c 1 "$1")" ]]; then echo >> "$1"; fi
-    echo "$2" >> "$1"
-}
-
-# _configure_noctalia_autostart — Configure compositor to start Noctalia Shell
-_configure_noctalia_autostart() {
-    local compositor="$1"
-
-    # Create config for all users via skel
-    local skel="${SKEL_DIR:-/etc/skel}"
-
-    case "${compositor}" in
-        hyprland)
-            local conf_dir="${skel}/.config/hypr"
-            mkdir -p "${conf_dir}"
-            # Since 0.55 it is configured in Lua and does not look for hyprland.conf
-            local start='hl.on("hyprland.start", function() hl.exec_cmd("noctalia") end)'
-            if [[ -f "${conf_dir}/hyprland.lua" ]]; then
-                _add_line "${conf_dir}/hyprland.lua" "${start}"
-            else
-                _xkb_keyboard || true
-                cat > "${conf_dir}/hyprland.lua" << HYPREOF
+    _xkb_keyboard || true
+    _put_file "${file}" << HYPREOF
 -- Hyprland config — generated by ${INSTALLER_NAME}
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
@@ -642,7 +625,7 @@ hl.env("MOZ_ENABLE_WAYLAND", "1")
 hl.config({
     general = { gaps_in = 5, gaps_out = 10 },
     decoration = {
-        rounding = 20,
+        rounding = 8,
         rounding_power = 2,
         shadow = { enabled = true, range = 4, render_power = 3, color = "rgba(1a1a1aee)" },
         blur = { enabled = true, size = 3, passes = 2, vibrancy = 0.1696 },
@@ -656,16 +639,15 @@ hl.config({
     },
 })
 
--- Noctalia: blur behind its panels
-hl.layer_rule({ name = "noctalia", match = { namespace = "noctalia-(bar-.*|panel|attached-panel)" }, blur = true, ignore_alpha = 0.5, blur_popups = true })
-
 -- Autostart
-hl.on("hyprland.start", function() hl.exec_cmd("dbus-update-activation-environment --systemd --all") end)
-${start}
+hl.on("hyprland.start", function() hl.exec_cmd("dbus-update-activation-environment --systemd --all") end)${sound}
+hl.on("hyprland.start", function() hl.exec_cmd("waybar") end)
+hl.on("hyprland.start", function() hl.exec_cmd("mako") end)
 
 -- Keys
 local mod = "SUPER"
-hl.bind(mod .. " + Return", hl.dsp.exec_cmd("konsole"))
+hl.bind(mod .. " + Return", hl.dsp.exec_cmd("foot"))
+hl.bind(mod .. " + SPACE", hl.dsp.exec_cmd("wofi --show drun"))
 hl.bind(mod .. " + Q", hl.dsp.window.close())
 hl.bind(mod .. " + M", hl.dsp.exit())
 hl.bind(mod .. " + V", hl.dsp.window.float({ action = "toggle" }))
@@ -678,29 +660,27 @@ for i = 1, 5 do
     hl.bind(mod .. " + SHIFT + " .. i, hl.dsp.window.move({ workspace = i }))
 end
 
--- Keys that Noctalia answers
-hl.bind(mod .. " + SPACE", hl.dsp.exec_cmd("noctalia msg panel-toggle launcher"))
-hl.bind(mod .. " + S", hl.dsp.exec_cmd("noctalia msg panel-toggle control-center"))
-hl.bind(mod .. " + comma", hl.dsp.exec_cmd("noctalia msg settings-toggle"))
-hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("noctalia msg volume-up"), { locked = true, repeating = true })
-hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("noctalia msg volume-down"), { locked = true, repeating = true })
-hl.bind("XF86AudioMute", hl.dsp.exec_cmd("noctalia msg volume-mute"), { locked = true })
-hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("noctalia msg brightness-up"), { locked = true, repeating = true })
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("noctalia msg brightness-down"), { locked = true, repeating = true })
+-- Volume, brightness, a screenshot of the marked part to the clipboard
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"), { locked = true, repeating = true })
+hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { locked = true })
+hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("brightnessctl set 5%+"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl set 5%-"), { locked = true, repeating = true })
+hl.bind("Print", hl.dsp.exec_cmd("grim -g \"\$(slurp)\" - | wl-copy"))
 HYPREOF
-            fi
-            ;;
-        niri)
-            local conf_dir="${skel}/.config/niri"
-            mkdir -p "${conf_dir}"
-            if [[ -f "${conf_dir}/config.kdl" ]]; then
-                _add_line "${conf_dir}/config.kdl" 'spawn-at-startup "noctalia"'
-            else
-                local kb_more=""
-                _xkb_keyboard || true
-                if [[ -n "${XKB_VARIANT}" ]]; then kb_more+=$'\n'"            variant \"${XKB_VARIANT}\""; fi
-                if [[ -n "${XKB_OPTIONS}" ]]; then kb_more+=$'\n'"            options \"${XKB_OPTIONS}\""; fi
-                cat > "${conf_dir}/config.kdl" << NIRIEOF
+}
+
+# _write_niri_config — Without a file of ours niri starts with an American keyboard
+_write_niri_config() {
+    local file="${SKEL_DIR:-/etc/skel}/.config/niri/config.kdl" kb_more="" sound=""
+    if [[ -f "${file}" ]]; then return 0; fi
+    # systemd has a service for PipeWire, OpenRC only an entry in /etc/xdg/autostart, which
+    # Plasma and GNOME read and these two do not
+    if [[ "${INIT_SYSTEM:-systemd}" == "openrc" ]]; then sound=$'\n''spawn-at-startup "gentoo-pipewire-launcher"'; fi
+    _xkb_keyboard || true
+    if [[ -n "${XKB_VARIANT}" ]]; then kb_more+=$'\n'"            variant \"${XKB_VARIANT}\""; fi
+    if [[ -n "${XKB_OPTIONS}" ]]; then kb_more+=$'\n'"            options \"${XKB_OPTIONS}\""; fi
+    _put_file "${file}" << NIRIEOF
 // Niri config — generated by ${INSTALLER_NAME}
 
 // Environment variables
@@ -711,8 +691,9 @@ environment {
 }
 
 // Autostart
-spawn-at-startup "dbus-update-activation-environment" "--systemd" "--all"
-spawn-at-startup "noctalia"
+spawn-at-startup "dbus-update-activation-environment" "--systemd" "--all"${sound}
+spawn-at-startup "waybar"
+spawn-at-startup "mako"
 
 // Input
 input {
@@ -773,7 +754,7 @@ layout {
 
 // Rounded corners for all windows
 window-rule {
-    geometry-corner-radius 12
+    geometry-corner-radius 8
     clip-to-geometry true
 }
 
@@ -781,12 +762,6 @@ window-rule {
 window-rule {
     match app-id=r#"firefox\$"# title="^Picture-in-Picture\$"
     open-floating true
-}
-
-// Noctalia Shell layer rules
-layer-rule {
-    match namespace="^noctalia-backdrop"
-    place-within-backdrop true
 }
 
 // Allow apps to steal focus (needed for tray icons, notifications)
@@ -809,12 +784,11 @@ binds {
     Mod+Shift+Slash { show-hotkey-overlay; }
 
     // Launch terminal
-    Mod+Return { spawn "konsole"; }
+    Mod+Return { spawn "foot"; }
 
-    // Noctalia IPC keybindings
-    Mod+Space { spawn-sh "noctalia msg panel-toggle launcher"; }
-    Mod+S { spawn-sh "noctalia msg panel-toggle control-center"; }
-    Mod+Comma { spawn-sh "noctalia msg settings-toggle"; }
+    // Launch a program, lock the screen
+    Mod+Space { spawn "wofi" "--show" "drun"; }
+    Mod+Alt+L { spawn "swaylock"; }
 
     // Window management
     Mod+Q repeat=false { close-window; }
@@ -901,13 +875,13 @@ binds {
     Alt+Print { screenshot-window; }
 
     // Volume (PipeWire / WirePlumber)
-    XF86AudioRaiseVolume allow-when-locked=true { spawn-sh "noctalia msg volume-up"; }
-    XF86AudioLowerVolume allow-when-locked=true { spawn-sh "noctalia msg volume-down"; }
-    XF86AudioMute        allow-when-locked=true { spawn-sh "noctalia msg volume-mute"; }
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "wpctl" "set-volume" "-l" "1.0" "@DEFAULT_AUDIO_SINK@" "5%+"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-"; }
+    XF86AudioMute        allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle"; }
 
     // Brightness
-    XF86MonBrightnessUp   allow-when-locked=true { spawn-sh "noctalia msg brightness-up"; }
-    XF86MonBrightnessDown allow-when-locked=true { spawn-sh "noctalia msg brightness-down"; }
+    XF86MonBrightnessUp   allow-when-locked=true { spawn "brightnessctl" "set" "5%+"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn "brightnessctl" "set" "5%-"; }
 
     // Keyboard shortcuts inhibitor escape hatch
     Mod+Escape allow-inhibiting=false { toggle-keyboard-shortcuts-inhibit; }
@@ -917,270 +891,24 @@ binds {
     Mod+Shift+P { power-off-monitors; }
 }
 NIRIEOF
-            fi
-            ;;
-        sway)
-            local conf_dir="${skel}/.config/sway"
-            mkdir -p "${conf_dir}"
-            # Environment variables for Wayland apps (sway can't set env via config)
-            local env_dir="${skel}/.config/environment.d"
-            mkdir -p "${env_dir}"
-            cat > "${env_dir}/sway.conf" << 'ENVEOF'
-QT_QPA_PLATFORM=wayland
-MOZ_ENABLE_WAYLAND=1
-ELECTRON_OZONE_PLATFORM_HINT=auto
-XDG_CURRENT_DESKTOP=sway
-ENVEOF
-            if [[ -f "${conf_dir}/config" ]]; then
-                _add_line "${conf_dir}/config" 'exec noctalia'
-            else
-                local kb_more=""
-                _xkb_keyboard || true
-                if [[ -n "${XKB_VARIANT}" ]]; then kb_more+=$'\n'"    xkb_variant \"${XKB_VARIANT}\""; fi
-                if [[ -n "${XKB_OPTIONS}" ]]; then kb_more+=$'\n'"    xkb_options \"${XKB_OPTIONS}\""; fi
-                cat > "${conf_dir}/config" << SWAYEOF
-# Sway config — generated by ${INSTALLER_NAME}
-# Read \`man 5 sway\` for a complete reference.
-
-# ---------------------------------------------------------
-# Variables
-# ---------------------------------------------------------
-set \$mod Mod4
-set \$term konsole
-set \$ipc noctalia msg
-
-# ---------------------------------------------------------
-# Output (monitor) configuration
-# ---------------------------------------------------------
-# Sway uses preferred mode by default on all outputs.
-# To set a specific mode: output <name> mode 1920x1080@60Hz
-# To set a background: output * bg /path/to/image fill
-
-# ---------------------------------------------------------
-# Input — keyboard
-# ---------------------------------------------------------
-input type:keyboard {
-    xkb_layout "${XKB_LAYOUT}"${kb_more}
-    repeat_delay 300
-    repeat_rate 30
 }
 
-# ---------------------------------------------------------
-# Input — touchpad
-# ---------------------------------------------------------
-input type:touchpad {
-    tap enabled
-    natural_scroll disabled
-    dwt enabled
-    middle_emulation enabled
-    scroll_method two_finger
-}
-
-# ---------------------------------------------------------
-# Appearance
-# ---------------------------------------------------------
-# Border: thin pixel border, no title bars
-default_border pixel 2
-default_floating_border pixel 2
-
-# Gaps
-gaps inner 5
-gaps outer 5
-
-# Smart gaps/borders: disable gaps/borders when only one window
-smart_gaps on
-smart_borders on
-
-# Focus does not follow mouse
-focus_follows_mouse no
-
-# Drag/resize floating windows with mod + mouse
-floating_modifier \$mod normal
-
-# Window colors        border  backgr. text    indicator child_border
-client.focused         #7fc8ff #285577 #ffffff #7fc8ff   #7fc8ff
-client.focused_inactive #333333 #1a1a1a #888888 #484e50  #333333
-client.unfocused       #333333 #1a1a1a #888888 #292d2e  #222222
-client.urgent          #900000 #900000 #ffffff #900000  #900000
-
-# ---------------------------------------------------------
-# Autostart
-# ---------------------------------------------------------
-exec dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP
-exec noctalia
-
-# ---------------------------------------------------------
-# Key bindings — basics
-# ---------------------------------------------------------
-# Launch terminal
-bindsym \$mod+Return exec \$term
-
-# Close focused window
-bindsym \$mod+q kill
-
-# Toggle fullscreen
-bindsym \$mod+f fullscreen
-
-# Toggle floating
-bindsym \$mod+v floating toggle
-
-# Swap focus between tiling and floating
-bindsym \$mod+Shift+v focus mode_toggle
-
-# Reload config
-bindsym \$mod+Shift+c reload
-
-# Exit sway
-bindsym \$mod+Shift+e exec swaynag -t warning \\
-    -m 'Exit sway? This will end your Wayland session.' \\
-    -B 'Yes, exit sway' 'swaymsg exit'
-
-# ---------------------------------------------------------
-# Key bindings — focus (arrows + vim keys)
-# ---------------------------------------------------------
-bindsym \$mod+Left focus left
-bindsym \$mod+Down focus down
-bindsym \$mod+Up focus up
-bindsym \$mod+Right focus right
-bindsym \$mod+h focus left
-bindsym \$mod+j focus down
-bindsym \$mod+k focus up
-bindsym \$mod+l focus right
-
-# ---------------------------------------------------------
-# Key bindings — move windows (arrows + vim keys)
-# ---------------------------------------------------------
-bindsym \$mod+Shift+Left move left
-bindsym \$mod+Shift+Down move down
-bindsym \$mod+Shift+Up move up
-bindsym \$mod+Shift+Right move right
-bindsym \$mod+Shift+h move left
-bindsym \$mod+Shift+j move down
-bindsym \$mod+Shift+k move up
-bindsym \$mod+Shift+l move right
-
-# ---------------------------------------------------------
-# Key bindings — workspaces
-# ---------------------------------------------------------
-bindsym \$mod+1 workspace number 1
-bindsym \$mod+2 workspace number 2
-bindsym \$mod+3 workspace number 3
-bindsym \$mod+4 workspace number 4
-bindsym \$mod+5 workspace number 5
-
-bindsym \$mod+Shift+1 move container to workspace number 1
-bindsym \$mod+Shift+2 move container to workspace number 2
-bindsym \$mod+Shift+3 move container to workspace number 3
-bindsym \$mod+Shift+4 move container to workspace number 4
-bindsym \$mod+Shift+5 move container to workspace number 5
-
-# ---------------------------------------------------------
-# Key bindings — layout
-# ---------------------------------------------------------
-bindsym \$mod+b splith
-bindsym \$mod+n splitv
-bindsym \$mod+s layout stacking
-bindsym \$mod+w layout tabbed
-bindsym \$mod+e layout toggle split
-
-# Move focus to parent container
-bindsym \$mod+a focus parent
-
-# ---------------------------------------------------------
-# Key bindings — scratchpad
-# ---------------------------------------------------------
-bindsym \$mod+Shift+minus move scratchpad
-bindsym \$mod+minus scratchpad show
-
-# ---------------------------------------------------------
-# Key bindings — resize mode
-# ---------------------------------------------------------
-mode "resize" {
-    bindsym Left resize shrink width 10px
-    bindsym Down resize grow height 10px
-    bindsym Up resize shrink height 10px
-    bindsym Right resize grow width 10px
-    bindsym h resize shrink width 10px
-    bindsym j resize grow height 10px
-    bindsym k resize shrink height 10px
-    bindsym l resize grow width 10px
-
-    bindsym Return mode "default"
-    bindsym Escape mode "default"
-}
-bindsym \$mod+r mode "resize"
-
-# ---------------------------------------------------------
-# Key bindings — Noctalia IPC
-# ---------------------------------------------------------
-bindsym \$mod+space exec \$ipc panel-toggle launcher
-bindsym \$mod+Shift+s exec \$ipc panel-toggle control-center
-bindsym \$mod+comma exec \$ipc settings-toggle
-
-# ---------------------------------------------------------
-# Key bindings — media / hardware keys
-# ---------------------------------------------------------
-bindsym --locked XF86AudioRaiseVolume exec \$ipc volume-up
-bindsym --locked XF86AudioLowerVolume exec \$ipc volume-down
-bindsym --locked XF86AudioMute exec \$ipc volume-mute
-bindsym --locked XF86MonBrightnessUp exec \$ipc brightness-up
-bindsym --locked XF86MonBrightnessDown exec \$ipc brightness-down
-
-bindsym --locked XF86AudioPlay exec playerctl play-pause
-bindsym --locked XF86AudioNext exec playerctl next
-bindsym --locked XF86AudioPrev exec playerctl previous
-
-# Screenshot (requires grim + slurp)
-bindsym Print exec grim
-bindsym \$mod+Shift+Print exec grim -g "\$(slurp)"
-
-# ---------------------------------------------------------
-# Window rules
-# ---------------------------------------------------------
-for_window [window_role="dialog"] floating enable
-for_window [window_role="pop-up"] floating enable
-for_window [window_type="dialog"] floating enable
-for_window [app_id="konsole"] opacity 0.95
-SWAYEOF
-            fi
-            ;;
-    esac
-
-    # Also configure for the created user (if already exists)
-    if [[ -n "${USERNAME:-}" ]] && id "${USERNAME}" &>/dev/null; then
-        local user_home
-        user_home=$(getent passwd "${USERNAME}" | cut -d: -f6)
-
-        # Create Noctalia config dir with correct ownership
-        mkdir -p "${user_home}/.config/noctalia/plugins"
-        # .config itself as well: made here it belonged to root, and no program of the
-        # user could save its settings there
-        chown "${USERNAME}:${USERNAME}" "${user_home}/.config"
-        chown -R "${USERNAME}:${USERNAME}" "${user_home}/.config/noctalia"
-
-        case "${compositor}" in
-            hyprland)
-                mkdir -p "${user_home}/.config/hypr"
-                cp "${skel}/.config/hypr/hyprland.lua" "${user_home}/.config/hypr/" 2>/dev/null || true
-                chown -R "${USERNAME}:${USERNAME}" "${user_home}/.config/hypr"
-                ;;
-            niri)
-                mkdir -p "${user_home}/.config/niri"
-                cp "${skel}/.config/niri/config.kdl" "${user_home}/.config/niri/" 2>/dev/null || true
-                chown -R "${USERNAME}:${USERNAME}" "${user_home}/.config/niri"
-                ;;
-            sway)
-                mkdir -p "${user_home}/.config/sway"
-                cp "${skel}/.config/sway/config" "${user_home}/.config/sway/" 2>/dev/null || true
-                chown -R "${USERNAME}:${USERNAME}" "${user_home}/.config/sway"
-                mkdir -p "${user_home}/.config/environment.d"
-                cp "${skel}/.config/environment.d/sway.conf" "${user_home}/.config/environment.d/" 2>/dev/null || true
-                chown -R "${USERNAME}:${USERNAME}" "${user_home}/.config/environment.d"
-                ;;
-        esac
-    fi
-
-    einfo "Noctalia Shell configured to autostart with ${compositor}"
+# _give_config_to_user <files in .config> — For the account that was made before the desktop
+_give_config_to_user() {
+    if [[ -z "${USERNAME:-}" ]] || ! id "${USERNAME}" &>/dev/null; then return 0; fi
+    local home file
+    home=$(getent passwd "${USERNAME}" | cut -d: -f6)
+    mkdir -p "${home}/.config"
+    # .config itself as well: made here it belonged to root, and no program of the
+    # user could save its settings there
+    chown "${USERNAME}:${USERNAME}" "${home}/.config"
+    for file in "$@"; do
+        # One that is there may have been changed
+        if [[ ! -e "${home}/.config/${file}" ]]; then
+            _put_file "${home}/.config/${file}" < "${SKEL_DIR:-/etc/skel}/.config/${file}"
+        fi
+        chown -R "${USERNAME}:${USERNAME}" "${home}/.config/${file%/*}"
+    done
 }
 
 # setup_surface_overlay — Enable the linux-surface overlay
@@ -1614,8 +1342,8 @@ install_extra_packages() {
     # Install Hyprland ecosystem if requested
     install_hyprland_ecosystem
 
-    # Install noctalia-shell if requested
-    install_noctalia_shell
+    # Install niri ecosystem if requested
+    install_niri_ecosystem
 
     # Enable ROG overlay and install tools if requested
     setup_rog_overlay

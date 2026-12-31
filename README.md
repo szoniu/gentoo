@@ -301,7 +301,7 @@ dmesg | grep -i "oom\|killed"
 | 13 | GPU | Auto-wykryty sterownik + możliwość zmiany (hybrid GPU / PRIME) |
 | 14 | Aplikacje desktopowe | Wybór aplikacji dla KDE/GNOME (Dolphin, Firefox, Kate...) |
 | 15 | Użytkownicy | Hasło root, konto użytkownika, grupy |
-| 16 | Pakiety | Dodatkowe pakiety + peryferia (fingerprint, thunderbolt, Hyprland ecosystem, Noctalia Shell...) |
+| 16 | Pakiety | Dodatkowe pakiety + peryferia (fingerprint, thunderbolt, Hyprland, niri...) |
 | 17 | Preset save | Opcjonalny eksport konfiguracji na przyszłość |
 | 18 | Podsumowanie | Pełny przegląd + potwierdzenie "YES" |
 
@@ -324,7 +324,7 @@ dmesg | grep -i "oom\|killed"
 - **AMD GPU xorg fix** — `xorg-drivers -video_cards_ati` auto-dopisywane w package.use dla amdgpu/radeonsi userów żeby nie ciągać starego DDX z USE conflict.
 - **Plasma/GNOME emerge robust** — z `--autounmask-write --autounmask-continue --keep-going` (auto-akceptuje USE changes, kontynuuje przy padach pojedynczych pakietów).
 - **`--resume` btrfs subvol** — wykrywa checkpointy + config na btrfs root z subwoluminami (próbuje `subvol=@` przed top-level).
-- **Noctalia Shell** — opcjonalny shell do compositorów Wayland (Hyprland/Niri/Sway), instalowany z repozytorium GURU.
+- **Hyprland i niri** — opcjonalne sesje Wayland obok pulpitu, z paskiem, menu programów, terminalem i wybraną klawiaturą. Wybiera się je na ekranie logowania.
 
 ## Dual-boot (Windows, Linux, multi-boot)
 

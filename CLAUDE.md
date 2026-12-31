@@ -35,7 +35,7 @@ lib/                    — Moduły biblioteczne (NIGDY nie uruchamiać bezpośr
 ├── disk.sh             — Dwufazowe: disk_plan_* → cleanup_target_disk + disk_execute_plan (sfdisk), mount/unmount_filesystems, get_uuid/partuuid, shrink helpers
 ├── network.sh          — check_network, sync_clock (best effort, never through try), install_network_manager, select_fastest_mirror
 ├── stage3.sh           — stage3_get_url/download/verify/extract
-├── portage.sh          — generate_make_conf (_write_make_conf), portage_sync, profile/cpuflags, install_extra_packages, GURU/Noctalia/Hyprland/Surface/ROG/peripheral installers
+├── portage.sh          — generate_make_conf (_write_make_conf), portage_sync, profile/cpuflags, install_extra_packages, GURU/Hyprland/niri/Surface/ROG/peripheral installers
 ├── kernel.sh           — kernel_install (dist-kernel, genkernel, surface-kernel, surface-genkernel), _patch_kernel_config, _configure_dracut_root
 ├── bootloader.sh       — bootloader_install, _configure_grub, os-prober mount, _verify_grub_config/_verify_efi_entries
 ├── secureboot.sh       — secureboot_setup, MOK keygen, kernel signing, shim, enrollment
@@ -83,7 +83,7 @@ Zmienne specyficzne sprzętowo (GPU/Surface/ROG/UMPC/peripherals/Secure Boot) �
 
 ### Polityka `~amd64` (testing keywords)
 
-NIGDY nie ustawiać `ACCEPT_KEYWORDS="~amd64"` globalnie — destabilizuje cały system. Zamiast tego per-pakiet w `/etc/portage/package.accept_keywords/`, dodawane w odpowiednim module `lib/` (nie w make.conf). Przykłady: `sys-kernel/gentoo-kernel-bin ~amd64` (kernel.sh), `gui-apps/noctalia-shell ~amd64` (portage.sh), `sys-kernel/surface-sources ~amd64` (kernel.sh). Nowe pakiety wymagające `~amd64` dodawać tym samym wzorcem.
+NIGDY nie ustawiać `ACCEPT_KEYWORDS="~amd64"` globalnie — destabilizuje cały system. Zamiast tego per-pakiet w `/etc/portage/package.accept_keywords/`, dodawane w odpowiednim module `lib/` (nie w make.conf). Przykłady: `sys-kernel/gentoo-kernel-bin ~amd64` (kernel.sh), `gui-wm/niri ~amd64` (portage.sh), `sys-kernel/surface-sources ~amd64` (kernel.sh). Nowe pakiety wymagające `~amd64` dodawać tym samym wzorcem.
 
 ### Polityka `-march` (data/cpu_march_database.sh + `portage_validate_march`)
 
@@ -300,7 +300,7 @@ bash tests/test_hibernation.sh   # Gdzie start szuka uśpionej sesji: własna pa
 bash tests/test_zram_openrc.sh   # Co usługa zram-init robi z naszą konfiguracją (6 assertions)
 bash tests/test_timezone.sh      # Wybrana strefa czasowa na /etc/localtime ze stage3, systemd i OpenRC (12 assertions)
 bash tests/test_openrc_clock.sh  # Zegar na OpenRC: chrony bez swclock (3 assertions)
-bash tests/test_noctalia.sh      # Noctalia 5: pakiet, autostart i skróty w niri, Hyprland i Sway, rozpoznanie przez --resume, właściciel ~/.config (20 assertions)
+bash tests/test_compositors.sh   # Hyprland i niri: pakiety, konfiguracja, Waybar, konto, stary preset z Noctalią (48 assertions)
 bash tests/test_overlays.sh      # Nakładki pod własną nazwą, pakiety, które są tylko w GURU, rozpoznanie przez --resume (9 assertions)
 bash tests/test_desktop_keymap.sh # Klawiatura w kreatorze, na ekranie logowania i pulpicie: nazwy konsoli i XKB, warianty, cyrylica, OpenRC (56 assertions)
 bash tests/test_kernel_config.sh # _patch_kernel_config: promocja =m→=y, brak downgrade'u, WWAN/IOSM, xe/i915, pinctrl, Framework EC, idempotencja (41 assertions)

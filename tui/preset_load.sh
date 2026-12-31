@@ -6,7 +6,13 @@ source "${LIB_DIR}/protection.sh"
 _import_or_say() {
     local why
     # A look first, for the reason; preset_import runs in this shell, not in $( )
-    if why=$(config_load "$1" 2>&1) && preset_import "$1"; then return 0; fi
+    if why=$(config_load "$1" 2>&1) && preset_import "$1"; then
+        # A choice that was left out is not only for the log
+        if why=$(grep -F 'no longer installed' <<< "${why}" | sed 's/^\[WARN\] //'); then
+            dialog_msgbox "Preset Loaded" "${why}" || true
+        fi
+        return 0
+    fi
     why=$(grep -F '[ERROR] ' <<< "${why}" | sed 's/^\[ERROR\] //') || why="It cannot be read."
     dialog_msgbox "Preset Not Loaded" "$1\n\n${why}\n\nNothing was changed." || true
     return 1

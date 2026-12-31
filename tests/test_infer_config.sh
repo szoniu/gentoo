@@ -306,7 +306,7 @@ rm -rf "${ROOTS}"
 
 # ================================================================
 echo ""
-echo "=== Test 7: GURU + Noctalia detection ==="
+echo "=== Test 7: GURU, Hyprland and niri detection ==="
 
 clear_config_vars
 export ROOTS="$(mktemp -d)"
@@ -341,17 +341,17 @@ GURU
 
 # What the installer itself writes, not a line made up here
 ( source "${LIB_DIR}/portage.sh"
-  eval "$(declare -f install_noctalia_shell | sed "s|/etc/portage|${local_root}/etc/portage|g")"
-  _install_noctalia_compositor() { :; }; _configure_noctalia_autostart() { :; }; try() { :; }
-  ENABLE_NOCTALIA=yes NOCTALIA_COMPOSITOR=niri install_noctalia_shell ) >/dev/null 2>&1
+  export PORTAGE_DIR="${local_root}/etc/portage" SKEL_DIR="${ROOTS}/skel"
+  try() { :; }; eselect() { :; }; setup_guru_repository() { :; }; unset USERNAME
+  ENABLE_HYPRLAND=yes install_hyprland_ecosystem; ENABLE_NIRI=yes install_niri_ecosystem ) >/dev/null 2>&1
 
 rc=0
 infer_config_from_partition "/dev/sda2" "ext4" || rc=$?
 
 assert_eq "Return code 0" "0" "${rc}"
 assert_eq "ENABLE_GURU" "yes" "${ENABLE_GURU:-}"
-assert_eq "ENABLE_NOCTALIA" "yes" "${ENABLE_NOCTALIA:-}"
-assert_eq "NOCTALIA_COMPOSITOR" "niri" "${NOCTALIA_COMPOSITOR:-}"
+assert_eq "ENABLE_HYPRLAND" "yes" "${ENABLE_HYPRLAND:-}"
+assert_eq "ENABLE_NIRI" "yes" "${ENABLE_NIRI:-}"
 
 rm -rf "${ROOTS}"
 
