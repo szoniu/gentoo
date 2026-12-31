@@ -216,6 +216,7 @@ Noctalia Shell to shell do **Wayland compositorów** (Niri/Hyprland/Sway), NIE d
 - **Compositor NIE jest zależnością** — trzeba go zainstalować osobno
 - Instalator pyta o wybór compositora (Hyprland/Niri/Sway) gdy użytkownik zaznaczy Noctalia
 - Zmienna `NOCTALIA_COMPOSITOR` przechowuje wybór (hyprland/niri/sway)
+- **Hyprland od 0.55 ma konfigurację w Lua** i szuka tylko `~/.config/hypr/hyprland.lua` (wzór: `/usr/share/hypr/hyprland.lua`, opis API: `/usr/share/hypr/stubs/hl.meta.lua`). Plik, którego nie szuka, nie daje żadnego błędu, więc `--verify-config` nie wystarcza: sprawdzaj zalogowaną sesję (`hyprctl devices`, `hyprctl layers`)
 - Autostart konfigurowany w `/etc/skel/.config/{hypr,niri,sway}/` + kopiowany do usera
 
 ## Device-specific CONFIG_VARS
