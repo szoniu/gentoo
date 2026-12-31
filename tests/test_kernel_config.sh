@@ -75,7 +75,7 @@ export _KERNEL_CONFIG_TEST_FILE="${KCONFIG}"
 # the run mid-loop with no output, which looks like a code bug but isn't. Shim
 # GNU sed into PATH when it's available under its Homebrew name so the real
 # code path still gets exercised here; skip cleanly when it isn't.
-if ! sed --version 2>/dev/null | grep -q GNU; then
+if ! sed --version 2>/dev/null | grep GNU >/dev/null; then
     if command -v gsed >/dev/null 2>&1; then
         mkdir -p "${TESTDIR}/bin"
         ln -sf "$(command -v gsed)" "${TESTDIR}/bin/sed"
@@ -104,7 +104,7 @@ set_dmi() { printf '%s\n' "$2" > "${FAKE_DMI}/$1"; }
 # fixed set here keeps the run deterministic regardless of the host it runs on.
 reset_hw_env() {
     set_cpu_vendor "GenuineIntel"
-    rm -f "${FAKE_DMI}"/* 2>/dev/null || true
+    rm -f "${FAKE_DMI:?}"/* 2>/dev/null || true
     set_dmi sys_vendor "ACME Generic"
     set_dmi product_family "Generic Laptop"
     export WWAN_DETECTED=0
