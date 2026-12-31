@@ -471,7 +471,7 @@ _execute_chroot_phase() {
     einfo "=== Phase: Chroot installation ==="
 
     # Ensure ESP is mounted (stage3 cleanup may have unmounted it)
-    if [[ -n "${ESP_PARTITION:-}" ]]; then
+    if [[ -n "${ESP_PARTITION:-}" && "${DRY_RUN:-0}" != "1" ]]; then
         mkdir -p "${MOUNTPOINT}/efi"
         if ! mountpoint -q "${MOUNTPOINT}/efi" 2>/dev/null; then
             ewarn "ESP not mounted — re-mounting ${ESP_PARTITION} at ${MOUNTPOINT}/efi"
