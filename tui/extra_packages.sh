@@ -93,14 +93,10 @@ screen_extra_packages() {
         "guru-repo"        "Enable GURU community repository" "off"
     )
 
-    # Hyprland ecosystem — standalone Wayland desktop (only offer with desktop)
+    # Standalone Wayland sessions, offered next to a desktop: its login screen starts them
     if [[ "${DESKTOP_TYPE:-plasma}" != "none" ]]; then
-        checklist_args+=("hyprland-ecosystem" "Hyprland + ekosystem (waybar, wofi, mako, grim...)" "$( [[ "${ENABLE_HYPRLAND:-no}" == "yes" ]] && echo "on" || echo "off" )")
-    fi
-
-    # Noctalia requires a Wayland compositor — only offer with desktop
-    if [[ "${DESKTOP_TYPE:-plasma}" != "none" ]]; then
-        checklist_args+=("noctalia-shell" "Noctalia Shell (requires GURU)" "off")
+        checklist_args+=("hyprland-ecosystem" "Hyprland + ekosystem (waybar, wofi, mako, foot...)" "$( [[ "${ENABLE_HYPRLAND:-no}" == "yes" ]] && echo "on" || echo "off" )")
+        checklist_args+=("niri-ecosystem" "niri + ekosystem (waybar, wofi, mako, foot...)" "$( [[ "${ENABLE_NIRI:-no}" == "yes" ]] && echo "on" || echo "off" )")
     fi
 
     local selections
@@ -114,7 +110,7 @@ screen_extra_packages() {
     ENABLE_GURU="${ENABLE_GURU:-no}"
     ENABLE_GRUB_THEME="${ENABLE_GRUB_THEME:-no}"
     ENABLE_HYPRLAND="${ENABLE_HYPRLAND:-no}"
-    ENABLE_NOCTALIA="${ENABLE_NOCTALIA:-no}"
+    ENABLE_NIRI="${ENABLE_NIRI:-no}"
     ENABLE_ASUSCTL="${ENABLE_ASUSCTL:-no}"
     ENABLE_IPTSD="${ENABLE_IPTSD:-no}"
     ENABLE_SURFACE_CONTROL="${ENABLE_SURFACE_CONTROL:-no}"
@@ -122,6 +118,9 @@ screen_extra_packages() {
     ENABLE_THUNDERBOLT="${ENABLE_THUNDERBOLT:-no}"
     ENABLE_SENSORS="${ENABLE_SENSORS:-no}"
     ENABLE_WWAN="${ENABLE_WWAN:-no}"
+
+    # Offered with their state, so the list decides: unticked means no
+    if [[ "${DESKTOP_TYPE:-plasma}" != "none" ]]; then ENABLE_HYPRLAND="no" ENABLE_NIRI="no"; fi
 
     local item
     for item in ${cleaned}; do
@@ -154,18 +153,8 @@ screen_extra_packages() {
             hyprland-ecosystem)
                 ENABLE_HYPRLAND="yes"
                 ;;
-            noctalia-shell)
-                ENABLE_NOCTALIA="yes"
-                ENABLE_GURU="yes"  # noctalia requires GURU
-                # Ask which Wayland compositor to install
-                local compositor
-                compositor=$(dialog_radiolist "Select Wayland Compositor for Noctalia" \
-                    "hyprland" "Hyprland — dynamic tiling Wayland compositor" "on"  \
-                    "niri"     "Niri — scrollable-tiling Wayland compositor"  "off" \
-                    "sway"     "Sway — i3-compatible Wayland compositor"      "off" \
-                ) || return "${TUI_BACK}"
-                NOCTALIA_COMPOSITOR=$(echo "${compositor}" | tr -d '"')
-                export NOCTALIA_COMPOSITOR
+            niri-ecosystem)
+                ENABLE_NIRI="yes"
                 ;;
             *)
                 pkgs+=("$(_extra_pkg_atom "${item}")")
@@ -173,7 +162,7 @@ screen_extra_packages() {
         esac
     done
 
-    export ENABLE_GURU ENABLE_GRUB_THEME ENABLE_HYPRLAND ENABLE_NOCTALIA ENABLE_ASUSCTL ENABLE_IPTSD \
+    export ENABLE_GURU ENABLE_GRUB_THEME ENABLE_HYPRLAND ENABLE_NIRI ENABLE_ASUSCTL ENABLE_IPTSD \
            ENABLE_SURFACE_CONTROL ENABLE_FINGERPRINT ENABLE_THUNDERBOLT ENABLE_SENSORS ENABLE_WWAN
 
     # Step 2: Free-form input for additional packages
@@ -194,7 +183,7 @@ Leave empty to skip:" \
     einfo "Extra packages: ${EXTRA_PACKAGES:-none}"
     [[ "${ENABLE_GURU}" == "yes" ]] && einfo "GURU repository: enabled"
     [[ "${ENABLE_HYPRLAND}" == "yes" ]] && einfo "Hyprland ecosystem: enabled"
-    [[ "${ENABLE_NOCTALIA}" == "yes" ]] && einfo "Noctalia Shell: enabled"
+    [[ "${ENABLE_NIRI}" == "yes" ]] && einfo "niri ecosystem: enabled"
     [[ "${ENABLE_GRUB_THEME}" == "yes" ]] && einfo "GRUB theme: enabled"
     [[ "${ENABLE_ASUSCTL}" == "yes" ]] && einfo "ASUS ROG tools: enabled"
     [[ "${ENABLE_IPTSD}" == "yes" ]] && einfo "Surface tools: iptsd + surface-control"

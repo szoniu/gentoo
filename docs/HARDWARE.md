@@ -14,7 +14,7 @@ Wiedza okupiona realnymi instalacjami na sprzęcie. Architektura ogólna i kryty
 - [UMPC (GPD / Chuwi)](#umpc-support-gpd-pocket-4--pocket-3-gpd-win-mini4max-2-chuwi-minibook-x)
 - [Peripheral Detection & Auto-Install](#peripheral-detection--auto-install)
 - [Hyprland Ecosystem](#hyprland-ecosystem-libportagesh)
-- [Noctalia Shell](#noctalia-shell)
+- [niri Ecosystem](#niri-ecosystem-libportagesh)
 - [Device-specific CONFIG_VARS](#device-specific-config_vars)
 
 ---
@@ -204,20 +204,20 @@ Jeśli `shimx64.efi` nie znaleziony — sprawdza czy `sys-boot/shim` zainstalowa
 
 `install_hyprland_ecosystem()` — opcja w `tui/extra_packages.sh` (tylko gdy desktop). Gdy `ENABLE_HYPRLAND=yes`:
 1. Konfiguruje hyproverlay repo: `eselect repository enable hyproverlay`, sync, `*/*::hyproverlay ~amd64`, unmask `gui-wm/hyprland`
-2. Instaluje pełne atomy: `gui-wm/hyprland gui-apps/hyprpaper gui-apps/hypridle gui-apps/hyprlock gui-apps/waybar gui-apps/wofi gui-apps/mako gui-apps/grim gui-apps/slurp gui-apps/wl-clipboard app-misc/brightnessctl` (brightnessctl z GURU overlay — automatycznie włącza GURU)
-3. Wywoływana z `install_extra_packages()` przed `install_noctalia_shell()`
-4. Niezależna od Noctalia Shell — obie opcje mogą być zaznaczone jednocześnie
+2. Instaluje `gui-wm/hyprland`, hyprpaper, hypridle, hyprlock, Waybar, wofi, mako, foot, grim, slurp, wl-clipboard i brightnessctl (ten ostatni jest tylko w GURU, więc GURU włącza się samo)
+3. Zapisuje `~/.config/hypr/hyprland.lua` i `~/.config/waybar/config.jsonc` (`/etc/skel` i konto, które już istnieje; pliku zmienionego przez użytkownika nie rusza)
 
-## Noctalia Shell
+**Hyprland od 0.55 ma konfigurację w Lua** i szuka tylko `~/.config/hypr/hyprland.lua` (wzór: `/usr/share/hypr/hyprland.lua`, opis API: `/usr/share/hypr/stubs/hl.meta.lua`). Plik, którego nie szuka, nie daje żadnego błędu, więc `--verify-config` nie wystarcza: sprawdzaj zalogowaną sesję (`hyprctl devices`, `hyprctl layers`).
 
-Noctalia Shell to shell do **Wayland compositorów** (Niri/Hyprland/Sway), NIE do KDE Plasma. Instalowanie go obok KDE nie szkodzi, ale nie będzie działać bez osobnego compositora. GURU overlay wymaga `dev-vcs/git` do synca.
+## niri Ecosystem (lib/portage.sh)
 
-- Od wersji 5 to osobny program `gui-apps/noctalia` (GURU, `~amd64`), a nie konfiguracja quickshella. Dawne nazwy `noctalia-shell` i `noctalia-qs` nie istnieją. Kompozytor uruchamia `noctalia`, skróty wołają `noctalia msg …` (lista: `docs/user/ipc` w źródłach Noctalii). Historia schowka i światło nocne są wbudowane.
-- **Compositor NIE jest zależnością** — trzeba go zainstalować osobno
-- Instalator pyta o wybór compositora (Hyprland/Niri/Sway) gdy użytkownik zaznaczy Noctalia
-- Zmienna `NOCTALIA_COMPOSITOR` przechowuje wybór (hyprland/niri/sway)
-- **Hyprland od 0.55 ma konfigurację w Lua** i szuka tylko `~/.config/hypr/hyprland.lua` (wzór: `/usr/share/hypr/hyprland.lua`, opis API: `/usr/share/hypr/stubs/hl.meta.lua`). Plik, którego nie szuka, nie daje żadnego błędu, więc `--verify-config` nie wystarcza: sprawdzaj zalogowaną sesję (`hyprctl devices`, `hyprctl layers`)
-- Autostart konfigurowany w `/etc/skel/.config/{hypr,niri,sway}/` + kopiowany do usera
+`install_niri_ecosystem()`, opcja obok Hyprlanda (`ENABLE_NIRI`); można zaznaczyć obie. niri, xwayland-satellite i brightnessctl są w GURU (`~amd64`), Waybar, wofi, mako, foot i swaylock w Gentoo. niri samo uruchamia xwayland-satellite, bez niego nie działa żaden program X11. Bez naszego `config.kdl` klawiatura byłaby amerykańska.
+
+Wspólne dla obu:
+
+- Jeden plik Waybara: moduł pulpitów drugiego kompozytora zostaje pusty. Moduły zależą od flag USE (`package.use/waybar`), bez nich pasek startuje bez nich i mówi o tym tylko w logu.
+- Skróty: Super+Enter terminal (foot), Super+Spacja menu programów (wofi), głośność przez `wpctl`, jasność przez `brightnessctl`.
+- **Noctalii i Sway instalator nie ma od 31.12.2026** (void#47): wersja 5 to inny program, a 4 nie działa na zwykłym quickshellu. Stary preset wczytuje się dalej, wybór jest pomijany z komunikatem (`RETIRED_VARS` w `lib/constants.sh`).
 
 ## Device-specific CONFIG_VARS
 
@@ -238,5 +238,5 @@ Pełna lista jest w `CONFIG_VARS[]` w `lib/constants.sh`. Te są specyficzne spr
 | `WWAN_DETECTED`, `ENABLE_WWAN` | ModemManager (Intel XMM7360) — opt-in |
 | `BITLOCKER_DETECTED`, `BITLOCKER_PARTITIONS` | BitLocker warning |
 | `ENABLE_SECUREBOOT` | MOK signing |
-| `ENABLE_GURU`, `ENABLE_NOCTALIA`, `NOCTALIA_COMPOSITOR`, `ENABLE_HYPRLAND` | community overlays / Wayland shells |
+| `ENABLE_GURU`, `ENABLE_HYPRLAND`, `ENABLE_NIRI` | community overlays / Wayland shells |
 | `ENABLE_GRUB_THEME` | graficzny motyw GRUB |

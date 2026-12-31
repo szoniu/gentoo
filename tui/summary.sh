@@ -68,7 +68,8 @@ screen_summary() {
     [[ -n "${DESKTOP_EXTRAS:-}" ]] && summary+="Desktop apps: ${DESKTOP_EXTRAS}\n"
     [[ -n "${EXTRA_PACKAGES:-}" ]] && summary+="Extra pkgs:   ${EXTRA_PACKAGES}\n"
     [[ "${ENABLE_GURU:-no}" == "yes" ]] && summary+="GURU repo:    enabled\n"
-    [[ "${ENABLE_NOCTALIA:-no}" == "yes" ]] && summary+="Noctalia:     enabled\n"
+    [[ "${ENABLE_HYPRLAND:-no}" == "yes" ]] && summary+="Hyprland:     enabled\n"
+    [[ "${ENABLE_NIRI:-no}" == "yes" ]] && summary+="niri:         enabled\n"
 
     if [[ -n "${SHRINK_PARTITION:-}" ]]; then
         summary+="Shrink:       ${SHRINK_PARTITION} (${SHRINK_PARTITION_FSTYPE:-?}) → ${SHRINK_NEW_SIZE_MIB:-?} MiB\n"

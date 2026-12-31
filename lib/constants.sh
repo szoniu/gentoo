@@ -131,8 +131,7 @@ readonly -a CONFIG_VARS=(
     EXTRA_PACKAGES
     ENABLE_GURU
     ENABLE_HYPRLAND
-    ENABLE_NOCTALIA
-    NOCTALIA_COMPOSITOR
+    ENABLE_NIRI
     CPU_MARCH
     CPU_FLAGS
     VIDEO_CARDS
@@ -189,3 +188,6 @@ readonly -a CONFIG_VARS=(
     UMPC_ALC287_QUIRK
     UMPC_GPD_FAN
 )
+
+# Of earlier versions: a file with them loads all the same, without them
+RETIRED_VARS=(ENABLE_NOCTALIA NOCTALIA_COMPOSITOR)

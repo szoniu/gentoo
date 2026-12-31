@@ -1132,22 +1132,22 @@ _infer_grub_theme() {
     fi
 }
 
-# _infer_from_guru_noctalia — Detect GURU overlay and Noctalia shell
-_infer_from_guru_noctalia() {
-    local mp="$1"
+# _infer_guru_and_compositors — Detect the GURU overlay, Hyprland and niri
+_infer_guru_and_compositors() {
+    local portage="$1/etc/portage"
 
-    if [[ -f "${mp}/etc/portage/repos.conf/guru.conf" ]] || \
-       grep -rqsF '[guru]' "${mp}/etc/portage/repos.conf"; then
+    if [[ -f "${portage}/repos.conf/guru.conf" ]] || \
+       grep -rqsF '[guru]' "${portage}/repos.conf"; then
         ENABLE_GURU="yes"
         export ENABLE_GURU
     fi
-
-    local kwdir="${mp}/etc/portage/package.accept_keywords"
-    if grep '^gui-apps/noctalia ' "${kwdir}/noctalia" >/dev/null 2>&1; then
-        ENABLE_NOCTALIA="yes"
-        NOCTALIA_COMPOSITOR=$(sed -n 's/^# Noctalia with \([a-z]*\)$/\1/p' "${kwdir}/noctalia")
-        : "${NOCTALIA_COMPOSITOR:=hyprland}"
-        export ENABLE_NOCTALIA NOCTALIA_COMPOSITOR
+    if grep '^gui-wm/hyprland' "${portage}/package.unmask/hyprland" >/dev/null 2>&1; then
+        ENABLE_HYPRLAND="yes"
+        export ENABLE_HYPRLAND
+    fi
+    if grep '^gui-wm/niri ' "${portage}/package.accept_keywords/niri" >/dev/null 2>&1; then
+        ENABLE_NIRI="yes"
+        export ENABLE_NIRI
     fi
 }
 
@@ -1262,7 +1262,7 @@ _infer_all() {
     _infer_from_locale "${mp}"
     _infer_from_keymap "${mp}"
     _infer_from_kernel_keywords "${mp}"
-    _infer_from_guru_noctalia "${mp}"
+    _infer_guru_and_compositors "${mp}"
     _infer_rog_from_overlay "${mp}"
     _infer_surface_from_overlay "${mp}"
     _infer_fingerprint_from_packages "${mp}"

@@ -66,14 +66,14 @@ assert_eq "…the variant too" "LayoutList=tr VariantList=f" \
 assert_eq "systemd: not needed" "no" "$(INIT_SYSTEM=systemd DESKTOP_TYPE=plasma; _write pl; [[ -e "${SYS_ROOT}/etc/xdg/kxkbrc" ]] && echo yes || echo no)"
 
 echo "=== The compositors ==="
-# _conf <compositor> <file> <keymap> — the lines about the keyboard in its file
-_conf() { ( SKEL_DIR=$(mktemp -d "${T}/skel.XXXXXX"); unset USERNAME; KEYMAP="$3"
-    eval "$(declare -f _configure_noctalia_autostart | sed "s|/etc/skel|${SKEL_DIR}|g")"; _configure_noctalia_autostart "$1" >/dev/null 2>&1; grep -E 'kb_|xkb_|^ +(layout|variant|options) "' "${SKEL_DIR}/.config/$2" | tr -s ' ' | sed 's/^ //' | paste -sd'|' ); }
+# _conf <hyprland|niri> <file> <keymap> — the lines about the keyboard in its file
+_conf() { ( SKEL_DIR=$(mktemp -d "${T}/skel.XXXXXX"); KEYMAP="$3"
+    "_write_${1}_config" >/dev/null 2>&1; grep -E 'kb_|xkb_|^ +(layout|variant|options) "' "${SKEL_DIR}/.config/$2" | tr -s ' ' | sed 's/^ //' | paste -sd'|' ); }
 assert_eq "niri" 'layout "pl"' "$(_conf niri niri/config.kdl pl)"
 assert_eq "niri, Russian: Latin letters for the terminal" 'layout "us,ru"|options "grp:alt_shift_toggle"' "$(_conf niri niri/config.kdl ru)"
 assert_eq "Hyprland" 'kb_layout = "gb",|kb_variant = "",|kb_options = "",' "$(_conf hyprland hypr/hyprland.lua uk)"
 assert_eq "Hyprland, Turkish F" 'kb_layout = "tr",|kb_variant = "f",|kb_options = "",' "$(_conf hyprland hypr/hyprland.lua trf)"
-assert_eq "Sway" 'xkb_layout "us"|xkb_variant "dvorak"' "$(_conf sway sway/config dvorak)"
+assert_eq "niri, a variant" 'layout "us"|variant "dvorak"' "$(_conf niri niri/config.kdl dvorak)"
 
 echo "=== The wizard: passwords are typed with the same keyboard as later ==="
 # _now <keymap> <terminal> [loadkeys fails] — what is done to the console, what is said
