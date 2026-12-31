@@ -342,9 +342,14 @@ Wystarczy wybrać "Dual-boot" w ekranie partycjonowania. Opcja pojawia się auto
 
 **Hibernacja.** Zanim uruchomisz nośnik instalacyjny, wyłącz inne Linuksy normalnie, nie usypiaj ich na dysk: już sam start nośnika Gentoo kasuje sesję zapisaną na dowolnym dysku. Jeśli musisz, dopisz `noresume` do linii jądra w menu startowym nośnika.
 
-Zainstalowane Gentoo szuka uśpionej sesji tylko na partycji wymiany, którą założył albo dostał instalator (`resume=PARTUUID=...`), a bez niej nigdzie (`noresume`). Dzięki temu jego start nie kasuje sesji innego systemu, uśpionego na dowolnym dysku. Partycji wymiany dzielonej z innym systemem to nie dotyczy. Kto później doda własną partycję wymiany i chce na nią hibernować, zmienia `noresume` na `resume=PARTUUID=...` w `GRUB_CMDLINE_LINUX` (`/etc/default/grub`) i uruchamia `grub-mkconfig -o /boot/grub/grub.cfg`. Kto partycję wymiany usunie, zmienia to samo w drugą stronę: inaczej każdy start czeka na nią ponad 2 minuty.
+Zainstalowane Gentoo nie rusza sesji innego systemu. Własna hibernacja zależy od systemu startowego:
 
-Gentoo zainstalowane przed tą zmianą (31.12.2026) nadal kasuje cudze uśpione sesje. Jeśli obok niego usypiasz na dysk innego Linuksa, dopisz w `/etc/default/grub` do `GRUB_CMDLINE_LINUX` parametr `noresume`, a gdy samo Gentoo usypiasz na własną partycję wymiany, `resume=PARTUUID=...` tej partycji (`blkid` ją pokaże). Potem uruchom `grub-mkconfig -o /boot/grub/grub.cfg`; inne systemy muszą być wtedy wyłączone normalnie, nie uśpione.
+- **systemd:** działa z partycją i z plikiem wymiany, instalator niczego nie musi ustawiać. Nie dopisuj `noresume`, bo ją wyłącza. Wyjątek: jądro przez genkernel, wtedy jak niżej.
+- **OpenRC:** działa z partycją wymiany (`resume=PARTUUID=...` w linii jądra). Z plikiem wymiany, zram albo bez wymiany stoi tam `noresume` i pulpit hibernacji nie proponuje.
+
+Kto na OpenRC później doda partycję wymiany i chce na nią hibernować, zmienia `noresume` na `resume=PARTUUID=...` w `GRUB_CMDLINE_LINUX` (`/etc/default/grub`) i uruchamia `grub-mkconfig -o /boot/grub/grub.cfg`. Kto ją usunie, zmienia to samo w drugą stronę: inaczej każdy start czeka na nią ponad 2 minuty. Partycja wymiany dzielona z innym systemem nie jest chroniona. Po aktualizacji jądra najpierw uruchom komputer ponownie: nowe jądro nie wczyta sesji zapisanej przez stare.
+
+Gentoo z OpenRC zainstalowane przed 31.12.2026 kasuje cudze uśpione sesje. Jeśli obok niego usypiasz na dysk innego Linuksa, dopisz do `GRUB_CMDLINE_LINUX` parametr `noresume`, a gdy samo Gentoo usypiasz na własną partycję wymiany, `resume=PARTUUID=...` tej partycji (`blkid` ją pokaże). Potem uruchom `grub-mkconfig -o /boot/grub/grub.cfg`; inne systemy muszą być wtedy wyłączone normalnie, nie uśpione.
 
 ## Presety (konfiguracja wielokrotnego użytku)
 
