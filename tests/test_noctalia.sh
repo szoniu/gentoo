@@ -22,7 +22,7 @@ KNOWN="brightness-down|brightness-up|panel-toggle control-center|panel-toggle la
 
 export SKEL_DIR="${T}/skel" KEYMAP=pl
 unset USERNAME
-for c in "hyprland:hypr/hyprland.conf:exec-once = noctalia" "niri:niri/config.kdl:spawn-at-startup \"noctalia\"" "sway:sway/config:exec noctalia"; do
+for c in "hyprland:hypr/hyprland.lua:hl.on(\"hyprland.start\", function() hl.exec_cmd(\"noctalia\") end)" "niri:niri/config.kdl:spawn-at-startup \"noctalia\"" "sway:sway/config:exec noctalia"; do
     IFS=: read -r name file start <<< "${c}"
     echo "=== ${name} ==="
     _configure_noctalia_autostart "${name}" >/dev/null 2>&1
@@ -38,6 +38,9 @@ for c in "hyprland:hypr/hyprland.conf:exec-once = noctalia" "niri:niri/config.kd
     assert_eq "the phase runs again: still started once" "1" "$(grep -cxF "${start}" "${conf}" || true)"
 done
 
+# Since 0.55 in Lua. The old hyprland.conf is not even looked for: a bare screen came up
+assert_eq "Hyprland: no file it does not read" "hyprland.lua" "$(find "${SKEL_DIR}/.config/hypr" -type f -printf '%f\n' | paste -sd' ')"
+
 printf 'bind = SUPER, Q, killactive' > "${T}/open-end"; _add_line "${T}/open-end" "exec-once = noctalia"
 assert_eq "a file that does not end its last line" "bind = SUPER, Q, killactive|exec-once = noctalia" "$(paste -sd'|' "${T}/open-end")"
 
@@ -45,6 +48,11 @@ echo "=== The account that is there already ==="
 assert_eq ".config is the user's, or Plasma could save nothing in it" "-R jan:jan .config/niri|-R jan:jan .config/noctalia|jan:jan .config" \
     "$( id() { :; }; getent() { echo "jan:x:1000:1000::${T}/home:/bin/bash"; }; chown() { echo "$*" >&3; }
         USERNAME=jan; { _configure_noctalia_autostart niri 3>&1 >/dev/null 2>&1; } | sed "s|${T}/home/||" | LC_ALL=C sort | paste -sd'|' -)"
+
+mkdir -p "${T}/home2"
+assert_eq "…and finds the configuration of Hyprland in it" "hyprland.lua" \
+    "$( id() { :; }; getent() { echo "jan:x:1000:1000::${T}/home2:/bin/bash"; }; chown() { :; }
+        USERNAME=jan; _configure_noctalia_autostart hyprland >/dev/null 2>&1; find "${T}/home2/.config/hypr" -type f -printf '%f\n' | paste -sd' ' )"
 
 echo "=== The package ==="
 ( try() { shift; echo "$*" >> "${T}/calls"; }; mkdir() { :; }; _install_noctalia_compositor() { :; }; _configure_noctalia_autostart() { echo "configure $1" >> "${T}/calls"; }
