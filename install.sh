@@ -620,6 +620,8 @@ run_post_install() {
     local skipped_report=""
     if [[ "${DRY_RUN}" != "1" ]]; then
         local _sk="${MOUNTPOINT}/var/log/gentoo-installer-skipped.log"
+        # What was skipped before there was a chroot is noted on the live medium
+        if [[ -s "${SKIPPED_LOG}" ]]; then cat "${SKIPPED_LOG}" >> "${_sk}" 2>/dev/null || true; fi
         [[ -s "${_sk}" ]] && skipped_report=$(cat "${_sk}" 2>/dev/null) || true
     fi
 
