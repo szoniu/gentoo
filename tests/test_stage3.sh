@@ -69,7 +69,7 @@ _digests() {
 GOOD=$(echo stage3 | _sum); FAKE=$(echo podrobiony | _sum)
 # _fresh — dobry plik, dobry podpis, serwer kluczy odpowiada
 _fresh() {
-    rm -rf "${T:?}"/{keyserver,https,calls,menu,mnt,points}; mkdir -p "${T}/mnt" "${T}/points"
+    rm -rf "${T:?}"/{keyserver,https,calls,menu,mnt,points,skipped}; mkdir -p "${T}/mnt" "${T}/points"
     echo stage3 > "${FILE}"; _digests ours "${GOOD}"; cp "${T}/ours.key" "${T}/keyserver"
 }
 
@@ -103,6 +103,7 @@ _fresh
 assert_eq "nasz podpis, suma się zgadza" "accepted" "$(_verify)"
 assert_eq "…i tak to nazywa" "tak" "$(_verified)"
 assert_eq "…plik zostaje do rozpakowania" "xz DIGESTS " "$(_left)"
+assert_eq "…i nie ma przed czym ostrzegać" "nie" "$(if grep -q 'revoked' "${T}/screen"; then echo tak; else echo nie; fi)"
 assert_eq "baza kluczy roota na nośniku bez zmian" "" "$(find "${T}/root" -type f)"
 assert_eq "katalog z kluczem posprzątany" "" "$(find "${T}/tmp" -mindepth 1)"
 _fresh; rm "${T}/keyserver"; cp "${T}/bundle.key" "${T}/https"
@@ -194,6 +195,20 @@ assert_eq "serwer kluczy ma starą kopię klucza: pytana jest też lista po HTTP
 echo "=== Skąd jest klucz ==="
 _fresh; rm "${T}/keyserver"; "${REAL_GPG}" --homedir "${T}/root" --batch --quiet --import "${T}/ours.key" 2>/dev/null
 assert_eq "bez sieci: ten, który użytkownik wczytał sobie w powłoce" "accepted" "$(_verify)"
+assert_eq "…ale wiadomo, że nikt nie sprawdził, czy nie został odwołany" "tak" "$(if grep -q 'revoked' "${T}/screen"; then echo tak; else echo nie; fi)"
+assert_eq "…także po godzinach budowania, na końcu instalacji" "1" "$(grep -c 'revoked' "${T}/skipped" || true)"
+echo '<html>Zaloguj się</html>' > "${T}/https"
+assert_eq "to samo, gdy zamiast zbioru po HTTPS przychodzi strona logowania" "accepted" "$(_verify)"
+# Odwołany klucz: na nośniku jest kopia sprzed odwołania, serwer kluczy już o nim wie
+GONE=$(_key gone); mkdir -m 700 "${T}/odwolanie"
+"${REAL_GPG}" --homedir "${T}/odwolanie" --batch --quiet --import "${T}/gone.key" 2>/dev/null
+sed 's/^:-----BEGIN/-----BEGIN/' "${T}/klucze/openpgp-revocs.d/${GONE}.rev" | "${REAL_GPG}" --homedir "${T}/odwolanie" --batch --quiet --import 2>/dev/null
+_fresh; echo podrobiony > "${FILE}"; _digests gone "${FAKE}"; "${REAL_GPG}" --homedir "${T}/root" --batch --quiet --import "${T}/gone.key" 2>/dev/null
+"${REAL_GPG}" --homedir "${T}/odwolanie" --batch --quiet --export "${GONE}" > "${T}/keyserver"
+KEY="${GONE}" _refused "klucz odwołany, a na nośniku stara kopia" "not signed"
+_fresh; echo podrobiony > "${FILE}"; _digests gone "${FAKE}"; "${REAL_GPG}" --homedir "${T}/odwolanie" --batch --quiet --export "${GONE}" > "${T}/https"
+rm -f "${T}/keyserver"
+KEY="${GONE}" _refused "…to samo, gdy odpowiada tylko lista po HTTPS" "not signed"
 rm -rf "${T:?}/root"; mkdir -m 700 "${T}/root"
 # Gentoo podpisuje podkluczem. Nowy podklucz, a serwer kluczy ma kopię sprzed jego dodania
 cp "${T}/ours.key" "${T}/before.key"
@@ -204,6 +219,16 @@ assert_eq "serwer kluczy nie zna nowego podklucza: zna go zbiór po HTTPS" "acce
 _fresh; cp "${T}/before.key" "${T}/keyserver"
 assert_eq "…a gdy zbioru nie ma, nie wiadomo" "refused" "$(_verify)"
 assert_eq "…więc plik zostaje" "xz DIGESTS " "$(_left)"
+for _list in "strona logowania do sieci" "zbiór bez klucza Gentoo"; do
+    _fresh; cp "${T}/before.key" "${T}/keyserver"
+    if [[ "${_list}" == strona* ]]; then echo '<html>Zaloguj się</html>' > "${T}/https"; else cp "${T}/other.key" "${T}/https"; fi
+    assert_eq "zamiast zbioru ${_list}: to nie jest odpowiedź" "refused" "$(_verify)"
+    assert_eq "…więc plik zostaje" "xz DIGESTS " "$(_left)"
+done
+_fresh; cp "${T}/before.key" "${T}/keyserver"; cat "${T}/other.key" "${T}/before.key" > "${T}/https"
+"${REAL_GPG}" --homedir "${T}/root" --batch --quiet --import "${T}/ours.key" 2>/dev/null
+assert_eq "podklucz, o którym Gentoo nie wie: kopia na nośniku nie jest już pytana" "refused" "$(_verify)"
+rm -rf "${T:?}/root"; mkdir -m 700 "${T}/root"
 _fresh; echo podrobiony > "${FILE}"; _digests other "${FAKE}"; cp "${T}/ours.key" "${T}/https"
 _refused "obcy klucz, którego nie zna nikt" "not signed"
 # timeout zakłada własną grupę procesów: Ctrl-C jej nie obejmuje, a bash czeka na koniec polecenia
@@ -231,6 +256,7 @@ assert_eq "z pytaniem: przerwane" "refused" "$(NON_INTERACTIVE=0 _verify)"
 assert_eq "…pominąć się nie da" "retry shell log abort" "$(grep -xE 'retry|shell|continue|log|abort' "${T}/menu" | paste -sd' ')"
 _fresh; mv "${T}/keyserver" "${T}/later"
 assert_eq "…a ponowienie działa, gdy sieć wróci" "accepted" "$(NON_INTERACTIVE=0 ANSWER="mv '${T}/later' '${T}/keyserver'; echo retry" _verify)"
+assert_eq "…i nie ostrzega już, że nikt nie odpowiada" "nie" "$(if grep -q 'revoked' "${T}/screen"; then echo tak; else echo nie; fi)"
 _fresh; cp "${T}/other.key" "${T}/keyserver"
 assert_eq "serwer oddaje inny klucz: to nie jest klucz" "refused" "$(_verify)"
 
@@ -273,6 +299,25 @@ _menu() {
 }
 assert_eq "nieudanego pobrania pliku nie da się pominąć" "retry shell log abort" "$(_menu .tar.xz)"
 assert_eq "…ani pobrania jego sum" "retry shell log abort" "$(_menu .DIGESTS)"
+
+echo "=== Co pominięto, zanim był chroot ==="
+# Zewnętrzny proces zapisuje to na nośniku, chroot w /var/log celu. Ostatnie okno ma znać jedno i drugie
+_last_window() {
+    ( export _GENTOO_INSTALLER=1 LIB_DIR="${SCRIPT_DIR}/lib" LOG_FILE=/dev/null SKIPPED_LOG="${T}/outer" MOUNTPOINT="${T}/mnt" DRY_RUN=0
+      for m in constants logging utils; do source "${LIB_DIR}/${m}.sh"; done
+      unmount_filesystems() { :; }; dialog_msgbox() { printf '%b\n' "$2"; }; dialog_yesno() { return 1; }
+      eval "$(sed -n '/^run_post_install() {/,/^}/p' "${SCRIPT_DIR}/install.sh")"
+      run_post_install ) 2>/dev/null
+}
+rm -rf "${T:?}/mnt"; mkdir -p "${T}/mnt/var/log"; echo "z nosnika" > "${T}/outer"; echo "z chroota" > "${T}/mnt/var/log/gentoo-installer-skipped.log"
+assert_eq "jest w ostatnim oknie" "z chroota z nosnika" "$(_last_window | grep -oE 'z (nosnika|chroota)' | LC_ALL=C sort | paste -sd' ')"
+assert_eq "…i w pliku na nowym systemie" "2" "$(wc -l < "${T}/mnt/var/log/gentoo-installer-skipped.log")"
+rm "${T}/outer" "${T}/mnt/var/log/gentoo-installer-skipped.log"
+assert_eq "nic nie pominięto: ani słowa" "0" "$(_last_window | grep -c SKIPPED || true)"
+echo "z chroota" > "${T}/mnt/var/log/gentoo-installer-skipped.log"
+assert_eq "tylko w chroocie: jak dotąd" "z chroota" "$(_last_window | grep -oE 'z (nosnika|chroota)' | paste -sd' ')"
+
+assert_eq "nowa instalacja nie bierze listy po poprzedniej próbie" "1" "$(sed -n '/Starting fresh installation/,/else/p' "${SCRIPT_DIR}/tui/progress.sh" | grep -c 'rm -f "${SKIPPED_LOG}"' || true)"
 
 echo "=== Próba na sucho ==="
 _fresh; rm "${T}/keyserver" "${FILE}" "${FILE}.DIGESTS"

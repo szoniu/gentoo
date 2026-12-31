@@ -401,6 +401,8 @@ screen_progress() {
     # Check for previous progress and handle resume
     if ! _detect_and_handle_resume; then
         einfo "Starting fresh installation"
+        # Of an earlier try in this session, given up since
+        rm -f "${SKIPPED_LOG}" 2>/dev/null || true
     else
         einfo "Resuming installation from previous progress"
     fi
