@@ -890,7 +890,7 @@ _infer_from_timezone() {
         local tz
         tz=$(sed -n '/^[[:space:]]*$/d; /^[[:space:]]*#/d; p; q' "${mp}/etc/timezone") || true
         tz="${tz%%[[:space:]]*}"
-        if [[ -n "${tz}" ]]; then
+        if [[ -n "${tz}" && "${tz}" != "Factory" ]]; then
             TIMEZONE="${tz}"
             export TIMEZONE
             return 0
@@ -901,7 +901,8 @@ _infer_from_timezone() {
     if [[ -L "${mp}/etc/localtime" ]]; then
         local target
         target=$(readlink "${mp}/etc/localtime" 2>/dev/null) || true
-        if [[ "${target}" == *zoneinfo/* ]]; then
+        # Factory is what stage3 comes with: nobody has chosen a zone yet
+        if [[ "${target}" == *zoneinfo/* && "${target}" != */Factory ]]; then
             TIMEZONE="${target#*zoneinfo/}"
             export TIMEZONE
             return 0

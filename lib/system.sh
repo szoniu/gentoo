@@ -8,12 +8,17 @@ system_set_timezone() {
     local tz="${TIMEZONE:-UTC}"
     einfo "Setting timezone: ${tz}"
 
-    if [[ "${INIT_SYSTEM:-systemd}" == "systemd" ]]; then
-        try "Setting timezone" ln -sf "/usr/share/zoneinfo/${tz}" /etc/localtime
-        [[ -e /dev/rtc ]] && { try "Hardware clock" hwclock --systohc 2>/dev/null || true; }
-    else
-        echo "${tz}" > /etc/timezone
-        try "Configuring timezone" emerge --config sys-libs/timezone-data
+    # The link itself, on OpenRC too: stage3 comes with one to "Factory", and with a link
+    # there emerge --config sys-libs/timezone-data changes nothing, removes /etc/timezone
+    # and reports success. The clock then ran in UTC, whatever had been chosen.
+    try "Setting timezone" ln -snf "../usr/share/zoneinfo/${tz}" "${SYS_ROOT:-}/etc/localtime"
+    # An old one would be read first by --resume
+    rm -f "${SYS_ROOT:-}/etc/timezone"
+
+    # A clock that was set from the network only now would be wrong again on an offline start
+    if [[ -e "${SYS_ROOT:-}/dev/rtc" ]]; then
+        # Not through try: with --non-interactive it would end the installation over a clock
+        hwclock --systohc &>/dev/null || ewarn "The hardware clock could not be set"
     fi
 }
 
