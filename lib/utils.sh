@@ -259,7 +259,6 @@ check_dependencies() {
 
     local -a required_deps=(
         bash
-        mkfs.ext4
         mkfs.vfat
         sfdisk
         mount
@@ -281,9 +280,13 @@ check_dependencies() {
     if ! command -v wget &>/dev/null && ! command -v curl &>/dev/null; then missing+=("wget or curl"); fi
 
     # Found out after sfdisk, it was too late: the disk was empty and nothing could format it.
-    # The manual scheme formats nothing, and after the disks phase it is done.
-    if [[ "${PARTITION_SCHEME:-}" != "manual" ]] && ! checkpoint_reached "disks"; then
-        while IFS= read -r dep; do missing+=("${dep} (${FILESYSTEM/xfs/XFS} was chosen)"); done < <(filesystem_tools_missing "${FILESYSTEM:-ext4}")
+    # Under --resume nothing is formatted, and with the manual scheme only the subvolumes are made.
+    local fs="${FILESYSTEM:-ext4}"
+    if [[ "${_KEEP_DISK:-0}" != "1" ]] && ! checkpoint_reached "disks"; then
+        while IFS= read -r dep; do
+            if [[ "${PARTITION_SCHEME:-}" == "manual" && "${dep}" == mkfs.* ]]; then continue; fi
+            missing+=("${dep} (${fs/xfs/XFS} was chosen)")
+        done < <(filesystem_tools_missing "${fs}")
     fi
 
     if [[ ${#missing[@]} -gt 0 ]]; then

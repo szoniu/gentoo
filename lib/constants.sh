@@ -20,6 +20,8 @@ readonly INSTALLER_NAME="Gentoo TUI Installer"
 # Stage3 URLs
 readonly GENTOO_DISTFILES_URL="https://distfiles.gentoo.org"
 readonly STAGE3_DIR="releases/amd64/autobuilds"     # below the distfiles URL or a mirror
+# 2026-12-01. A list older than this installer is never the current one, whatever the clock says
+readonly STAGE3_NOT_BEFORE=1796083200
 
 # The key stage3 is signed with, by its fingerprint: it does not matter where it comes from
 readonly GENTOO_GPG_KEY="13EBBDBEDE7A12775DFDB1BABB572E0E2D182910"

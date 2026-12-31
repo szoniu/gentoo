@@ -53,6 +53,8 @@ Select No to skip subvolume creation." || create=$?
         items+=("${fs}" "${desc}" "$([[ "${fs}" == "${current}" ]] && echo on || echo off)")
     done
 
+    if [[ ${#items[@]} -eq 0 ]]; then die "This live medium has no mkfs.ext4, no mkfs.xfs and no mkfs.btrfs with btrfs, so it cannot make a filesystem. Nothing was changed."; fi
+
     local choice
     choice=$(dialog_radiolist "Root Filesystem" "${items[@]}") || return "${TUI_BACK}"
 

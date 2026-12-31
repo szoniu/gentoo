@@ -283,6 +283,8 @@ assert_eq "…a pobranie idzie od nowa" "again" "$(
 
 echo "=== Skąd jest stage3 (gentoo#14) ==="
 LISTA=latest-stage3-amd64-desktop-openrc.txt
+# Ta lista jest dla OpenRC, więc i plik
+NAME="${NAME/systemd/openrc}"
 SCIEZKA="20261231T001550Z/${NAME}"
 # Serwery są katalogami: ${T}/net/<nazwa>/releases/amd64/autobuilds. Czego w nich nie ma, tego
 # serwer nie oddaje. wget albo curl, zależnie od tego, co jest na nośniku.
@@ -312,7 +314,8 @@ _get() {
       export _GENTOO_INSTALLER=1 LIB_DIR="${SCRIPT_DIR}/lib" DATA_DIR="${SCRIPT_DIR}/data" LOG_FILE="${T}/log" SKIPPED_LOG="${T}/skipped" MOUNTPOINT="${T}/mnt" \
           TMPDIR="${T}/tmp" GNUPGHOME="${T}/root" NON_INTERACTIVE="${NON_INTERACTIVE:-1}" DRY_RUN=0 DIALOG_CMD=true INIT_SYSTEM=openrc MIRROR_URL="${1:-}" PATH="${T}/bin:${PATH}"
       : > "${T}/log"
-      source <(sed "s/^readonly GENTOO_GPG_KEY=.*/readonly GENTOO_GPG_KEY=${OURS}/" "${LIB_DIR}/constants.sh")
+      # NOT_BEFORE: starsze niż instalator nie przechodzą nigdy; tu domyślnie wyłączone, żeby było widać resztę
+      source <(sed "s/^readonly GENTOO_GPG_KEY=.*/readonly GENTOO_GPG_KEY=${OURS}/; s/^readonly STAGE3_NOT_BEFORE=.*/readonly STAGE3_NOT_BEFORE=${NOT_BEFORE:-0}/" "${LIB_DIR}/constants.sh")
       for m in logging utils stage3; do source "${LIB_DIR}/${m}.sh"; done
       trap stage3_drop_keyring EXIT; eval "${FIRST:-}"
       dialog_menu() { printf '%s\n' "$@" >> "${T}/menu"; echo abort; }
@@ -339,6 +342,14 @@ _net; _serve "${D}" 1; _serve "${M}" 1 other; cat "${T}/other.key" "${T}/ours.ke
 assert_eq "lista podpisana obcym kluczem: nie bierze jej" "0 stage3 z ${D}|sumy z ${D}" "$(_get "https://${M}")"
 _net; _serve "${D}" 1; _serve "${M}" 1; rm "${T}/net/${M}/releases/amd64/autobuilds/${SCIEZKA}"*; sed -i "s|^# ts=|zly/../stage3-amd64-x.tar.xz 1\n&|" "${T}/net/${M}/releases/amd64/autobuilds/${LISTA}"
 assert_eq "lista zmieniona po podpisaniu: nie bierze jej" "0 stage3 z ${D}|sumy z ${D}" "$(_get "https://${M}")"
+_net; _serve "${D}" 1; SCIEZKA="${SCIEZKA//desktop-openrc/hardened-openrc}" _serve "${M}" 1
+assert_eq "podaje listę innego wydania pod tą nazwą, też podpisaną: nie bierze go" "0 stage3 z ${D}|sumy z ${D}" "$(rm -rf "${T}/net/${M}/releases/amd64/autobuilds/${SCIEZKA}"*; _get "https://${M}")"
+# Zegar cofnięty do dnia starej listy: według niego jest świeża
+_net; _serve "${D}" 1; _serve "${M}" 400
+assert_eq "stara lista i cofnięty zegar: starsza niż instalator nie przechodzi nigdy" "0" "$(NOT_BEFORE=1796083200 FIRST='date() { if [[ "$*" == +%s ]]; then echo $(( $(command date +%s) - 399 * 86400 )); else command date "$@"; fi; }' _get "https://${M}" >/dev/null; command ls "${T}/mnt" | grep -c 20251124 || true)"
+_net; _serve "${D}" 1
+assert_eq "lista z przyszłości: zegar się spóźnia, zatrzymuje się z tym powodem" "1 | tak" \
+    "$(FIRST='date() { if [[ "$*" == +%s ]]; then echo $(( $(command date +%s) - 10 * 86400 )); else command date "$@"; fi; }' _get "") $(if grep -q 'newer than the clock' "${T}/log"; then echo tak; else echo nie; fi)"
 _net; _serve "${D}" 400
 assert_eq "wszędzie tylko stare: zatrzymuje się" "1 |" "$(_get "")"
 assert_eq "…z powodem, w którym jest zegar" "tak" "$(if grep -q 'days old.*clock' "${T}/log"; then echo tak; else echo nie; fi)"
@@ -349,6 +360,30 @@ assert_eq "bez sum: to samo" "1 stage3 z ${D}| retry shell log abort" "$(NON_INT
 _net; _serve "${D}" 1; echo stary > "${T}/mnt/stage3-amd64-desktop-systemd-20261224T000000Z.tar.xz"
 _get "" >/dev/null
 assert_eq "po starszym, przerwanym pobraniu zostaje tylko nowy plik" "${NAME} ${NAME}.DIGESTS" "$(cd "${T}/mnt"; echo stage3-*)"
+# Serwer przyjmuje połączenie i milczy. Limit czasu ma zatrzymać samo pobieranie, a nie tylko
+# powłokę nad nim: sierota trzymała potok do tee i faza czekała dalej
+_net; _serve "${D}" 1; mv "${T}/bin/wget" "${T}/bin/wget.off"
+printf '#!/usr/bin/env bash\nif [[ "$*" == *lustro* ]]; then exec sleep 25; fi\nexec "%s/bin/wget.off" "$@"\n' "${T}" > "${T}/bin/wget"; chmod +x "${T}/bin/wget"; _t0=${SECONDS}
+assert_eq "wybrany serwer milczy: po limicie czasu distfiles" "0 stage3 z ${D}|sumy z ${D}" \
+    "$(FIRST='LIVE_OUTPUT=1; eval "$(declare -f _stage3_within _stage3_find | sed "s/_stage3_within 60/_stage3_within 1/")"; eval "$(declare -f _stage3_fetch | sed "s|< <(_stage3_bases)|< <(_stage3_bases \| tail -1)|")"' _get "https://${M}")"
+assert_eq "…a nie po końcu tego, co miało być zatrzymane" "tak" "$(if (( SECONDS - _t0 < 12 )); then echo tak; else echo "nie, $(( SECONDS - _t0 )) s"; fi)"
+mv "${T}/bin/wget.off" "${T}/bin/wget"
+# Dobra lista, a plik do połowy: --resume pobierałoby go w kółko z tego samego serwera
+_net; _serve "${D}" 1; _serve "${M}" 1
+assert_eq "plik z wybranego serwera nie zgadza się z sumą: następnym razem distfiles" "1 0 stage3 z ${D}|sumy z ${D}" \
+    "$(FIRST='CHECKPOINT_DIR="${T}/points"' THEN=stage3_verify _get "https://${M}" | cut -d' ' -f1) $(FIRST='CHECKPOINT_DIR="${T}/points"' _get "https://${M}")"
+_net; _serve "${D}" 1; _get "" >/dev/null
+assert_eq "…a bez wybranego serwera nic się nie zmienia" "0 stage3 z ${D}|sumy z ${D}" "$(_get "")"
+_net; _serve "${D}" 1; d="${T}/net/${D}/releases/amd64/autobuilds"; printf '# Latest as of ...\n%s 1\n' "${SCIEZKA}" | "${REAL_GPG}" --homedir "${T}/klucze" --batch --quiet --yes -u ours@example.org --clearsign -o "${d}/${LISTA}" 2>/dev/null
+assert_eq "lista bez daty: powód jest w logu, nie wiek 20 tysięcy dni" "1 | 1" "$(_get "") $(grep -c 'no date' "${T}/log" || true)"
+_net; _serve "${D}" 40; _serve "${M}" 40
+assert_eq "40 dni: od wybranego serwera za stara, od Gentoo jeszcze nie" "0 stage3 z ${D}|sumy z ${D}" "$(rm -rf "${T}/net/${M}/releases/amd64/autobuilds/2"*; _get "https://${M}")"
+assert_eq "…więc lista jest od Gentoo" "1" "$(grep -c "${D}.*${LISTA}" "${T}/calls" || true)"
+# Gdy pobierano listę, nikt nie odpowiadał i klucz jest z nośnika. Potem sieć wróciła
+_net; _serve "${D}" 1; mv "${T}/keyserver" "${T}/pozniej"; "${REAL_GPG}" --homedir "${T}/root" --batch --quiet --import "${T}/ours.key" 2>/dev/null
+THEN='mv "${T}/pozniej" "${T}/keyserver"; : > "${T}/calls"; stage3_verify || true' _get "" >/dev/null
+assert_eq "klucz z nośnika przy liście: przy sumach serwer kluczy jest pytany jeszcze raz" "1" "$(grep -c -- '--recv-keys' "${T}/calls" || true)"
+rm -rf "${T:?}/root"; mkdir -m 700 "${T}/root"
 _net; _serve "${D}" 1; mv "${T}/bin/wget" "${T}/bin/wget.off"; cp "${T}/bin/fetch" "${T}/bin/curl"
 assert_eq "nośnik bez wget (Arch): curl" "0 stage3 z ${D}|sumy z ${D}" "$(FIRST='command() { [[ "$*" != "-v wget" ]] && builtin command "$@"; }; export -f command' _get "")"
 assert_eq "…strona błędu nie jest plikiem (-f)" "0" "$(awk '/^curl/ && !/^curl -[a-zA-Z]*f/ { n++ } END { print n + 0 }' "${T}/calls")"

@@ -22,21 +22,26 @@ _find_stage3_file() {
 }
 
 # fetch_file <url> <file> — With wget, or with curl where there is no wget (the medium of Arch)
+# FETCH_EXEC: in a shell of its own, which the program takes the place of, see _stage3_within
 fetch_file() {
+    local -a run=()
+    if [[ -n "${FETCH_EXEC:-}" ]]; then run=(exec); fi
     if command -v wget &>/dev/null; then
-        if [[ "${LIVE_OUTPUT:-0}" == "1" ]]; then wget --progress=bar:force -T 20 -O "$2" "$1"; else wget -q -T 20 -O "$2" "$1"; fi
+        if [[ "${LIVE_OUTPUT:-0}" == "1" ]]; then "${run[@]}" wget --progress=bar:force -T 20 -O "$2" "$1"; else "${run[@]}" wget -q -T 20 -O "$2" "$1"; fi
     else
         # -f: the page with the error is not the file
-        curl -fL --connect-timeout 20 --speed-limit 1000 --speed-time 60 --retry 3 -o "$2" "$1"
+        "${run[@]}" curl -fL --connect-timeout 20 --speed-limit 1000 --speed-time 60 --retry 3 -o "$2" "$1"
     fi
 }
 
+readonly _MIRROR_REFUSED=".stage3-mirror-refused"
 # _stage3_bases — Where to look: the mirror chosen in the wizard, then Gentoo itself. Which one
 # it is does not matter for safety, all of it is signed.
 _stage3_bases() {
     local mirror="${MIRROR_URL:-}"
     while [[ "${mirror}" == */ ]]; do mirror="${mirror%/}"; done
-    if [[ -n "${mirror}" && "${mirror}" != "${GENTOO_DISTFILES_URL}" ]]; then echo "${mirror}/${STAGE3_DIR}"; fi
+    # Not one whose file was refused: --resume would fetch the same again and again
+    if [[ -n "${mirror}" && "${mirror}" != "${GENTOO_DISTFILES_URL}" && ! -e "${CHECKPOINT_DIR}/${_MIRROR_REFUSED}" ]]; then echo "${mirror}/${STAGE3_DIR}"; fi
     echo "${GENTOO_DISTFILES_URL}/${STAGE3_DIR}"
 }
 
@@ -45,20 +50,28 @@ _stage3_bases() {
 # From the list Gentoo signs. Read without a look at the signature and its date, a mirror could
 # hand out a release of years ago: signed by Gentoo as well, with holes everybody knows.
 _stage3_find() {
-    local base text ts age path rc list="${_STAGE3_KEYRING}/list"
+    local base text ts age limit now path rc list="${_STAGE3_KEYRING}/list" flavour="desktop-${INIT_SYSTEM:-systemd}"
     while IFS= read -r base; do
         echo "Asking ${base}"
         rm -f "${list}"
-        LIVE_OUTPUT=0 _stage3_within 60 fetch_file "${base}/latest-stage3-amd64-desktop-${INIT_SYSTEM:-systemd}.txt" "${list}" || { echo "It does not answer"; continue; }
+        LIVE_OUTPUT=0 _stage3_within 60 fetch_file "${base}/latest-stage3-amd64-${flavour}.txt" "${list}" || { echo "It does not answer"; continue; }
         if ! _stage3_get_key "${list}"; then echo "There is no key to check its list with"; continue; fi
         rc=0; text=$(_stage3_signed_text "${list}") || rc=$?
         if [[ ${rc} -ne 0 ]]; then echo "Its list is not usable: ${text:-not signed by Gentoo}"; continue; fi
 
-        ts=$(sed -n 's/^# ts=\([0-9][0-9]*\)$/\1/p' <<< "${text}")
-        age=$(( ($(date +%s) - ${ts:-0}) / 86400 ))
-        if (( age > 60 )); then echo "Its list is ${age} days old by the clock of this computer ($(date '+%Y-%m-%d %H:%M')). Gentoo makes a new one every week"; continue; fi
-        path=$(awk '!/^#/ && $1 ~ /^[0-9TZ]+\/stage3-amd64-[A-Za-z0-9._-]+\.tar\.xz$/ { print $1; exit }' <<< "${text}")
-        if [[ -z "${path}" ]]; then echo "There is no stage3 on its list"; continue; fi
+        ts=$(sed -n 's/^# ts=\([0-9]\{9,11\}\)$/\1/p' <<< "${text}" | head -1)
+        if [[ -z "${ts}" ]]; then echo "Its list has no date in it"; continue; fi
+        now=$(date +%s); age=$(( (now - ts) / 86400 ))
+        if (( ts < STAGE3_NOT_BEFORE )); then echo "Its list is older than this installer"; continue; fi
+        # With the clock behind, an old list would look like one of today
+        if (( ts > now + 86400 )); then echo "Its list is newer than the clock of this computer ($(date '+%Y-%m-%d %H:%M')) can be: set the clock, date -u MMDDhhmmYYYY"; continue; fi
+        # A mirror follows Gentoo within a day or two. Gentoo itself may be late with a new one
+        limit=21; if [[ "${base}" == "${GENTOO_DISTFILES_URL}"/* ]]; then limit=60; fi
+        if (( age > limit )); then echo "Its list is ${age} days old by the clock of this computer ($(date '+%Y-%m-%d %H:%M')). Gentoo makes a new one every week"; continue; fi
+        # This flavour and no other: every one is signed, under any name a mirror gives its list
+        path=$(awk -v name="stage3-amd64-${flavour}-" '!/^#/ && $1 ~ /^[0-9]+T[0-9]+Z\/[^\/]+$/ {
+            split($1, p, "/"); if (p[2] == name p[1] ".tar.xz") { print $1; exit } }' <<< "${text}")
+        if [[ -z "${path}" ]]; then echo "There is no stage3 for ${flavour} on its list"; continue; fi
         echo "${path}" > "${_STAGE3_KEYRING}/path"
         return 0
     done < <(_stage3_bases)
@@ -136,9 +149,10 @@ stage3_drop_keyring() {
 _stage3_within() {
     local -a options=()
     if timeout --foreground 1 true &>/dev/null; then options=(--foreground); fi     # not in busybox
-    # timeout runs programs, and fetch_file is a function
-    export -f fetch_file
-    timeout "${options[@]}" "$1" bash -c '"$@"' _ "${@:2}"
+    if ! declare -F "$2" &>/dev/null; then timeout "${options[@]}" "$@"; return; fi
+    # timeout runs programs, so a function gets a shell. The limit stops that shell alone, and what
+    # it has started went on as an orphan: so the program takes its place (FETCH_EXEC).
+    ( export -f "${2?}"; export LIVE_OUTPUT FETCH_EXEC=1; unset BASH_ENV; timeout "${options[@]}" "$1" bash -c '"$@"' _ "${@:2}" )
 }
 
 # _stage3_add_key <keyserver|list|local> — One place the release key can come from. Where it
@@ -184,7 +198,8 @@ _stage3_add_key() {
 _stage3_get_key() {
     local from rc=3 asked=0
     # With what was fetched for the list, when that settles it
-    if [[ -e "${_STAGE3_KEYRING}/pubring.kbx" || -e "${_STAGE3_KEYRING}/pubring.gpg" ]]; then
+    # Not when Gentoo did not answer then: it may answer now
+    if [[ ! -e "${_STAGE3_KEYRING}/not-asked" ]] && _stage3_gpg --list-keys "${GENTOO_GPG_KEY}" &>/dev/null; then
         rc=0; _stage3_signed_text "$1" >/dev/null || rc=$?
         if [[ ${rc} -ne 2 && ${rc} -ne 3 ]]; then return 0; fi
         rc=3
@@ -248,9 +263,14 @@ _stage3_signed_text() {
 
 # _stage3_refuse <reason> — Not used and not kept: --resume would find the same file again
 _stage3_refuse() {
+    local next="./install.sh --resume downloads it again. If that is refused as well, something between this computer and Gentoo changes it."
+    if [[ "$(_stage3_bases | head -1)" != "${GENTOO_DISTFILES_URL}"/* ]]; then
+        { mkdir -p "${CHECKPOINT_DIR}" && : > "${CHECKPOINT_DIR}/${_MIRROR_REFUSED}"; } 2>/dev/null || true
+        next="./install.sh --resume downloads it from ${GENTOO_DISTFILES_URL} instead of ${MIRROR_URL}."
+    fi
     rm -f "${MOUNTPOINT:?}"/stage3-amd64-*.tar.xz*
     stage3_drop_keyring
-    die "The stage3 is refused: $1. It was deleted, nothing of it was used. ./install.sh --resume downloads it again. If that is refused as well, something between this computer and Gentoo changes it."
+    die "The stage3 is refused: $1. It was deleted, nothing of it was used. ${next}"
 }
 
 # stage3_verify — Is the tarball the one Gentoo has signed?

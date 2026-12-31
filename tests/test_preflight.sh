@@ -129,6 +129,10 @@ assert_eq "XFS chosen and no mkfs.xfs: said before the disk is touched" "1 mkfs.
 assert_eq "…of no interest with ext4" "0 " "$(_deps mkfs.xfs)"
 assert_eq "btrfs: also the program that makes the subvolumes" "1 mkfs.btrfs (btrfs was chosen),btrfs (btrfs was chosen)" "$(_deps "mkfs.btrfs btrfs" FILESYSTEM=btrfs)"
 assert_eq "manual: the installer formats nothing" "0 " "$(_deps mkfs.xfs "FILESYSTEM=xfs PARTITION_SCHEME=manual")"
+assert_eq "…but makes the subvolumes of a btrfs" "1 btrfs (btrfs was chosen)" "$(_deps "mkfs.btrfs btrfs" "FILESYSTEM=btrfs PARTITION_SCHEME=manual")"
+assert_eq "no mkfs.ext4, and XFS chosen: of no interest" "0 " "$(_deps mkfs.ext4 FILESYSTEM=xfs)"
+assert_eq "no mkfs.ext4 and nothing chosen: named once" "1 mkfs.ext4 (ext4 was chosen)" "$(_deps mkfs.ext4 "unset FILESYSTEM")"
+assert_eq "--resume never formats, also when the checkpoint is lost" "0 " "$(_deps mkfs.xfs "FILESYSTEM=xfs _KEEP_DISK=1")"
 mkdir -p "${T}/cp"; touch "${T}/cp/disks"
 assert_eq "--resume after the disk was formatted: not needed any more" "0 " "$(_deps mkfs.xfs "FILESYSTEM=xfs CHECKPOINT_DIR='${T}/cp'")"
 
@@ -144,6 +148,7 @@ assert_eq "the wizard offers all three" "ext4* btrfs xfs" "$(_offered "" "")"
 assert_eq "…only what can be made" "ext4* btrfs" "$(_offered mkfs.xfs ext4)"
 assert_eq "…btrfs needs both programs" "ext4 xfs*" "$(_offered btrfs xfs)"
 assert_eq "a preset asks for what cannot be made: ext4 is selected" "ext4* btrfs" "$(_offered mkfs.xfs xfs)"
+assert_eq "none of them: stops with the reason, instead of going round" "1" "$(_offered "mkfs.ext4 mkfs.btrfs btrfs mkfs.xfs" "" >/dev/null 2>&1; grep -c 'mkfs.ext4' "${T}/box" 2>/dev/null || true)"
 assert_eq "…and it is said why" "1" "$(_offered mkfs.xfs xfs >/dev/null; grep -c 'mkfs.xfs' "${T}/box" 2>/dev/null || true)"
 
 echo ""
