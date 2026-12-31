@@ -552,6 +552,7 @@ T2EOF
 # shutdown (on the first start to the day the stage3 was made), and offline it stays so.
 _setup_openrc_clock() {
     if [[ "${INIT_SYSTEM:-systemd}" != "openrc" ]]; then return 0; fi
+    rc-update del swclock boot &>/dev/null || true    # an interrupted installation may have it
     try "Installing chrony" emerge --quiet net-misc/chrony
     try "Enabling chronyd" rc-update add chronyd default
 }

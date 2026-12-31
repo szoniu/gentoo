@@ -28,8 +28,8 @@ _did() {
 }
 
 echo "=== The clock on the first start ==="
-assert_eq "OpenRC: chrony, and no swclock, which would undo the hardware clock" \
-    "0 emerge --quiet net-misc/chrony,rc-update add chronyd default" "$(_did openrc)"
+assert_eq "OpenRC: chrony, and no swclock, which would undo the hardware clock, not even from an earlier try" \
+    "0 rc-update del swclock boot,emerge --quiet net-misc/chrony,rc-update add chronyd default" "$(_did openrc)"
 assert_eq "systemd has its own: nothing to do" "0 " "$(_did systemd)"
 # system_finalize cannot be run here: it empties /var/cache/distfiles of the host
 assert_eq "it is a part of the last phase" "1" "$(sed -n '/^system_finalize()/,/^}/p' "${LIB_DIR}/system.sh" | grep -c '^    _setup_openrc_clock$')"
