@@ -276,8 +276,9 @@ bash tests/test_umpc.sh          # UMPC detection (GPD/Chuwi) + GRUB cmdline (36
 bash tests/test_openrc.sh        # TRIM co tydzień i notatka o czytniku linii papilarnych na OpenRC (9 assertions)
 bash tests/test_zram_openrc.sh   # Co usługa zram-init robi z naszą konfiguracją (6 assertions)
 bash tests/test_timezone.sh      # Wybrana strefa czasowa na /etc/localtime ze stage3, systemd i OpenRC (12 assertions)
-bash tests/test_noctalia.sh      # Noctalia 5: pakiet, autostart i skróty w niri, Hyprland i Sway, rozpoznanie przez --resume (17 assertions)
+bash tests/test_noctalia.sh      # Noctalia 5: pakiet, autostart i skróty w niri, Hyprland i Sway, rozpoznanie przez --resume, właściciel ~/.config (18 assertions)
 bash tests/test_overlays.sh      # Nakładki pod własną nazwą, pakiety, które są tylko w GURU, rozpoznanie przez --resume (6 assertions)
+bash tests/test_desktop_keymap.sh # Klawiatura ekranu logowania i pulpitu: nazwy konsoli i XKB, cyrylica, OpenRC (24 assertions)
 bash tests/test_kernel_config.sh # _patch_kernel_config: promocja =m→=y, brak downgrade'u, WWAN/IOSM, xe/i915, pinctrl, Framework EC, idempotencja (41 assertions)
 bash tests/test_local_scope.sh  # Zmienne `local` referowane spoza deklarującej je funkcji — cała lib/ + tui/ (2 assertions)
 
