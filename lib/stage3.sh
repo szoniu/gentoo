@@ -105,7 +105,7 @@ _stage3_within() {
     timeout "${options[@]}" "$@"
 }
 
-# _stage3_add_key <local|keyserver|list> — One place the release key can come from. Where it
+# _stage3_add_key <keyserver|list|local> — One place the release key can come from. Where it
 # comes from does not matter, it has to have the fingerprint GENTOO_GPG_KEY.
 _stage3_add_key() {
     local file
@@ -135,22 +135,26 @@ _stage3_add_key() {
 #
 # A copy of the key can be old: from before it was extended, or before the subkey was added
 # that Gentoo signs with now. So one place after the other is asked until the answer is
-# certain. The last one needs nothing but HTTPS: many networks let no keyserver through, and
+# certain. The second one needs nothing but HTTPS: many networks let no keyserver through, and
 # the part of gpg that asks one does not work on every live medium.
+#
+# A copy on this computer comes last, and only when Gentoo cannot be asked: it does not know
+# whether the key has been revoked since. That is said by stage3_verify.
 #
 # Fails when it is not certain and a place did not answer: nothing is wrong with the file then.
 _stage3_get_key() {
-    local from rc=3 answered=1
-    for from in local keyserver list; do
-        answered=0
+    local from rc=3 asked=0
+    for from in keyserver list local; do
         echo "Looking for the key of Gentoo: ${from}"
-        _stage3_add_key "${from}" || answered=1
+        if _stage3_add_key "${from}" && [[ "${from}" == "list" ]]; then asked=1; fi
+        if [[ "${from}" == "local" ]]; then : > "${_STAGE3_KEYRING}/not-asked"; fi
         rc=0; _stage3_signed_text "$1" >/dev/null || rc=$?
         if [[ ${rc} -ne 2 && ${rc} -ne 3 ]]; then return 0; fi
+        if [[ ${asked} -eq 1 ]]; then break; fi
     done
     # By the clock of this computer the key is not valid, wherever it comes from
     if [[ ${rc} -eq 2 ]]; then return 0; fi
-    [[ ${answered} -eq 0 ]] && _stage3_gpg --list-keys "${GENTOO_GPG_KEY}"
+    [[ ${asked} -eq 1 ]] && _stage3_gpg --list-keys "${GENTOO_GPG_KEY}"
 }
 
 # _stage3_signed_text <file> — What Gentoo has signed in it, and nothing else
@@ -233,6 +237,9 @@ stage3_verify() {
         _stage3_refuse "its checksums are not signed by Gentoo"
     fi
     einfo "The checksums are signed by Gentoo"
+    if [[ -e "${_STAGE3_KEYRING}/not-asked" ]]; then
+        ewarn "The key is from this computer. Gentoo could not be asked whether it has been revoked since: neither keys.gentoo.org nor ${GENTOO_KEYS_URL} answers."
+    fi
 
     # The BLAKE2B section comes first, and the list of files has sections of its own
     local expected_hash actual_hash
