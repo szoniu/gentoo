@@ -477,7 +477,11 @@ chmod +x hooks/before_install.sh
 # Edytuj hook...
 ```
 
-Dostępne hooki: `before_install`, `after_install`, `before_disks`, `after_disks`, `before_kernel`, `after_kernel`, itd.
+Dostępne hooki: `before_install` i `after_install` (cała instalacja, przy każdym uruchomieniu, także z `--resume`), a dla każdej fazy `before_<faza>` i `after_<faza>`.
+Fazy przed chrootem: `preflight`, `disks`, `stage3_download`, `stage3_verify`, `stage3_extract`, `portage_preconfig`, `chroot`. W chroocie między innymi
+`portage_sync`, `world_update`, `users`, `kernel`, `bootloader`, `desktop`, `extras`, `finalize`.
+
+`before_disks` nie rusza przy `--resume`: dysk ma już instalację. Przy `--dry-run` żaden hook nie jest uruchamiany, tylko wymieniony. Błąd hooka nie zatrzymuje instalacji.
 
 ## Opcje CLI
 
