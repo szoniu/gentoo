@@ -116,6 +116,23 @@ out=$(_main 3 "")
 assert_contains "no answer: stop with the reason" "Several found. Nothing was changed" "${out}"
 assert_eq "…no wizard either" "0" "$(grep -c 'WIZARD' <<< "${out}" || true)"
 
+echo "=== --install checks the file before anything else (gentoo#18) ==="
+# _install <lines that differ from a good file> — does it get as far as the disk?
+_install() {
+    printf '%s\n' INIT_SYSTEM=systemd TARGET_DISK=/dev/zz-nonexistent-test FILESYSTEM=ext4 HOSTNAME=pc TIMEZONE=Europe/Warsaw LOCALE=pl_PL.UTF-8 \
+        KERNEL_TYPE=dist-kernel GPU_VENDOR=none DESKTOP_TYPE=none USERNAME=jan "ROOT_PASSWORD_HASH='\$6\$x'" "USER_PASSWORD_HASH='\$6\$x'" "$@" > "${T}/file.conf"
+    _installer 'init_dialog() { :; }; ensure_live_medium_detected() { :; }; detect_gpu() { GPU_VENDOR=${FOUND_GPU:-}; }
+        screen_progress() { echo "TO THE DISK gpu=${GPU_VENDOR}"; }; run_post_install() { :; }; main' --install --dry-run --config "${T}/file.conf" || echo "CODE $?"
+}
+assert_contains "a good file goes on" "TO THE DISK gpu=none" "$(_install)"
+assert_eq "the name of the live medium is not the name of the new computer" "name=[]" "$(_installer 'echo "name=[${HOSTNAME:-}]"' | grep -o '^name=.*')"
+for bad in "HOSTNAME=" "FILESYSTEM=ext5" "USER_PASSWORD_HASH=" "INIT_SYSTEM=runit" "HOSTNAME=-pc" "PARTITION_SCHEME=dual-boot"; do
+    out=$(_install "${bad}")
+    assert_contains "${bad}: refused, by name" "- ${bad%%=*}" "${out}"
+    assert_eq "…before the disk" "CODE 1" "$(grep -oE 'TO THE DISK|CODE 1' <<< "${out}" | paste -sd' ')"
+done
+assert_contains "no graphics card in the file: looked for here" "TO THE DISK gpu=amd" "$(FOUND_GPU=amd _install GPU_VENDOR=)"
+
 echo "=== A dry run leaves a real installation alone ==="
 mkdir -p "${CHECKPOINT_DIR}"; touch "${CHECKPOINT_DIR}/disks"; echo "real" > "${CONFIG_FILE}"
 out=$(_installer 'run_configuration_wizard() { config_save "${CONFIG_FILE}"; }

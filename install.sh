@@ -11,6 +11,10 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+# bash sets it to the name of the live medium: the wizard offered "livecd", and a config
+# file without a name passed for one that has it (gentoo#18)
+unset HOSTNAME
+
 # Mark as the Gentoo installer (used by protection.sh)
 export _GENTOO_INSTALLER=1
 
@@ -703,6 +707,7 @@ main() {
         install)
             if [[ ${CONFIG_GIVEN} -eq 0 ]]; then require_own_config; fi
             config_load "${CONFIG_FILE}"
+            require_valid_config
             deserialize_detected_oses
             init_dialog
             screen_progress

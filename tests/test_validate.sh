@@ -370,6 +370,10 @@ LIVE_MEDIUM_OVERRIDE_DISK="/dev/sda"
 if validate_config >/dev/null 2>&1; then rc=0; else rc=1; fi
 assert_eq "override for THIS disk is honoured" "0" "${rc}"
 
+unset LIVE_MEDIUM_OVERRIDE_DISK
+if ( PARTITION_SCHEME=manual; validate_config ) >/dev/null 2>&1; then rc=0; else rc=1; fi
+assert_eq "the manual scheme does not touch the medium, so it is not refused" "0" "${rc}"
+
 # Same override value, different disk — must not carry over
 LIVE_MEDIUM_OVERRIDE_DISK="/dev/sdb"
 errors_out=$(validate_config 2>&1) && errors_out="${errors_out} NO_ERROR"

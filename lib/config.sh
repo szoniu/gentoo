@@ -326,8 +326,9 @@ validate_config() {
 
     # The installer's own medium is never a valid target: partitioning it
     # destroys the running installer. The wizard refuses it too, but a preset or
-    # --config reaches validation without passing through that screen.
-    if [[ -n "${LIVE_MEDIUM_DISK:-}" && "${TARGET_DISK:-}" == "${LIVE_MEDIUM_DISK}" ]] && \
+    # --config reaches validation without passing through that screen. The manual scheme
+    # partitions nothing, and the disk with the running Linux can have room for a second.
+    if [[ -n "${LIVE_MEDIUM_DISK:-}" && "${TARGET_DISK:-}" == "${LIVE_MEDIUM_DISK}" && "${PARTITION_SCHEME:-auto}" != "manual" ]] && \
        [[ "${LIVE_MEDIUM_OVERRIDE_DISK:-}" != "${TARGET_DISK:-}" ]]; then
         errors+=("TARGET_DISK='${TARGET_DISK}' — this is the medium the installer booted from")
     fi
@@ -371,4 +372,17 @@ validate_config() {
     fi
 
     return 0
+}
+
+# require_valid_config — For --install, which goes past the wizard and its summary
+#
+# validate_config was called by the summary alone, so a file with FILESYSTEM='ext5', or
+# without a password, went on to a disk that was then erased (gentoo#18). Not for
+# --resume: what it reads back from the disk has no password hashes.
+require_valid_config() {
+    local errors
+    # Only the wizard looks for it, and it is this computer that is being installed
+    if [[ -z "${GPU_VENDOR:-}" ]]; then detect_gpu || true; fi
+    errors=$(validate_config) && return 0
+    die "This configuration cannot be installed. Nothing was changed."$'\n'"${errors}"$'\n'"Correct the file, or run ./install.sh for the wizard."
 }
