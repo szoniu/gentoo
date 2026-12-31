@@ -88,6 +88,24 @@ CPU_MARCH_MAP["GenuineIntel:6:204:204"]="pantherlake"  # Panther Lake-L (0xCC)
 CPU_MARCH_MAP["GenuineIntel:6:213:213"]="pantherlake"  # Wildcat Lake-L (0xD5, Core Series 3 — Framework 12)
 CPU_MARCH_MAP["GenuineIntel:6:229:229"]="pantherlake"  # Panther Lake-R (0xE5)
 
+# Atom cores. Their model numbers lie between those of the Core line, so the ladder below
+# took them for a Core and gave them AVX2 or AVX-512, which they do not have (gentoo#10).
+# airmont is silvermont to GCC, gracemont is alderlake.
+CPU_MARCH_MAP["GenuineIntel:6:55:55"]="silvermont"     # Bay Trail (0x37)
+CPU_MARCH_MAP["GenuineIntel:6:74:74"]="silvermont"     # Merrifield (0x4A)
+CPU_MARCH_MAP["GenuineIntel:6:76:76"]="silvermont"     # Cherry Trail, Braswell (0x4C)
+CPU_MARCH_MAP["GenuineIntel:6:77:77"]="silvermont"     # Avoton (0x4D)
+CPU_MARCH_MAP["GenuineIntel:6:90:90"]="silvermont"     # Moorefield (0x5A)
+CPU_MARCH_MAP["GenuineIntel:6:93:93"]="silvermont"     # SoFIA (0x5D)
+CPU_MARCH_MAP["GenuineIntel:6:92:92"]="goldmont"       # Apollo Lake (0x5C)
+CPU_MARCH_MAP["GenuineIntel:6:95:95"]="goldmont"       # Denverton (0x5F)
+CPU_MARCH_MAP["GenuineIntel:6:122:122"]="goldmont-plus" # Gemini Lake (0x7A)
+CPU_MARCH_MAP["GenuineIntel:6:134:134"]="tremont"      # Snow Ridge (0x86)
+CPU_MARCH_MAP["GenuineIntel:6:138:138"]="tremont"      # Lakefield (0x8A)
+CPU_MARCH_MAP["GenuineIntel:6:150:150"]="tremont"      # Elkhart Lake (0x96)
+CPU_MARCH_MAP["GenuineIntel:6:156:156"]="tremont"      # Jasper Lake (0x9C)
+CPU_MARCH_MAP["GenuineIntel:6:190:190"]="alderlake"    # Alder Lake-N, N100 (0xBE)
+
 # lookup_cpu_march — Find -march flag for current CPU
 # Returns march flag or "x86-64" as fallback
 #
