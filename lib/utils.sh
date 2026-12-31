@@ -351,7 +351,14 @@ ensure_dns() {
 has_network() {
     ping -c 1 -W 3 gentoo.org &>/dev/null && return 0
     ping -c 1 -W 3 google.com &>/dev/null && return 0
-    timeout 8 bash -c 'exec 3<>/dev/tcp/distfiles.gentoo.org/443' &>/dev/null
+    timeout 8 bash -c 'exec 3<>/dev/tcp/distfiles.gentoo.org/443' &>/dev/null && return 0
+    # With a proxy as the only way out neither gets through, and what downloads does
+    [[ -n "${https_proxy:-${HTTPS_PROXY:-}}" ]] || return 1
+    if command -v curl &>/dev/null; then
+        curl -fsSL --max-time 5 -o /dev/null https://distfiles.gentoo.org/ &>/dev/null
+    else
+        wget -q -T 5 -O /dev/null https://distfiles.gentoo.org/ &>/dev/null
+    fi
 }
 
 # mount_untouched <partition> <fstype> <dir> [option] — Look at a filesystem of
