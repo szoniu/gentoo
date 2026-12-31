@@ -815,6 +815,28 @@ _infer_from_hostname() {
     fi
 }
 
+# _xkb_layout — The keymap of the console by the name a graphical session knows it
+_xkb_layout() {
+    local LC_ALL=C layout="${KEYMAP:-us}"
+    case "${layout}" in
+        uk|uk-*)        layout=gb ;;
+        jp*)            layout=jp ;;
+        la-latin1)      layout=latam ;;
+        cf|cf-*)        layout=ca ;;
+        sv-*|se-*)      layout=se ;;
+        sg|sg-*|??_CH*) layout=ch ;;
+        dvorak*|emacs*) layout=us ;;
+        cz*)            layout=cz ;;
+        croat)          layout=hr ;;
+        slovene)        layout=si ;;
+        trq|trf*)       layout="tr" ;;
+        ruwin*)         layout=ru ;;
+        ua-*)           layout=ua ;;
+        *)              layout="${layout%%[^a-z]*}" ;;    # pl2, de-latin1, br-abnt2
+    esac
+    echo "${layout}"
+}
+
 # _infer_from_timezone — Read timezone
 _infer_from_timezone() {
     local mp="$1"

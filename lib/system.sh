@@ -102,6 +102,42 @@ KMEOF
     fi
 }
 
+# system_set_desktop_keymap — The same keyboard on the login screen and on the desktop
+#
+# The setting of the console does not reach them: they had the American layout, whatever
+# had been chosen. After the desktop is installed, because the names are checked there.
+system_set_desktop_keymap() {
+    local layout options="" dir="${SYS_ROOT:-}/etc/X11/xorg.conf.d"
+    layout=$(_xkb_layout)
+    # X takes no name it does not know, and then there would be no keyboard at all
+    if [[ ! -e "${SYS_ROOT:-}/usr/share/X11/xkb/symbols/${layout:-none}" ]]; then layout=us; fi
+    # No Latin letters on it: a password could not be typed. That one first, Alt+Shift switches
+    case "${layout}" in ru|ua|by|bg|gr|mk|il|ir|th|ge|am|kz) layout="us,${layout}"; options="grp:alt_shift_toggle" ;; esac
+    einfo "Keyboard layout of the desktop: ${layout}"
+
+    # The file localectl writes. SDDM reads it, systemd-localed tells it to Plasma and GNOME
+    mkdir -p "${dir}"
+    {
+        echo 'Section "InputClass"'
+        echo '        Identifier "system-keyboard"'
+        echo '        MatchIsKeyboard "on"'
+        echo "        Option \"XkbLayout\" \"${layout}\""
+        if [[ -n "${options}" ]]; then echo "        Option \"XkbOptions\" \"${options}\""; fi
+        echo 'EndSection'
+    } > "${dir}/00-keyboard.conf"
+
+    # There is no localed on OpenRC. What the user sets in Plasma goes before this one
+    if [[ "${DESKTOP_TYPE:-}" == "plasma" && "${INIT_SYSTEM:-systemd}" == "openrc" ]]; then
+        mkdir -p "${SYS_ROOT:-}/etc/xdg"
+        {
+            echo "[Layout]"
+            echo "LayoutList=${layout}"
+            if [[ -n "${options}" ]]; then echo "Options=${options}"; echo "ResetOldOptions=true"; fi
+            echo "Use=true"
+        } > "${SYS_ROOT:-}/etc/xdg/kxkbrc"
+    fi
+}
+
 # --- fstab ---
 
 generate_fstab() {
