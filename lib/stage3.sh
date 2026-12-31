@@ -76,7 +76,65 @@ stage3_download() {
     einfo "Stage3 downloaded: ${dest}"
 }
 
-# stage3_verify — Verify GPG signature and SHA512 checksum
+# --- Is it from Gentoo? ---------------------------------------------------------
+
+# The keyring of this check. Not the one of root: a signature by any key in there would do.
+_STAGE3_KEYRING=""
+
+_stage3_gpg() {
+    gpg --homedir "${_STAGE3_KEYRING}" --batch --no-tty --no-auto-check-trustdb --trust-model always "$@"
+}
+
+# stage3_drop_keyring — Also called by the exit trap. gpg leaves servers of its own running.
+stage3_drop_keyring() {
+    if [[ -z "${_STAGE3_KEYRING}" ]]; then return 0; fi
+    gpgconf --homedir "${_STAGE3_KEYRING}" --kill all &>/dev/null || true
+    rm -rf "${_STAGE3_KEYRING}"
+    _STAGE3_KEYRING=""
+}
+
+# _stage3_fetch_key — The release key, from the keyserver or from the list of keys of Gentoo
+#
+# The second way needs nothing but HTTPS: many networks let no keyserver through, and the
+# part of gpg that asks one does not work on every live medium.
+_stage3_fetch_key() {
+    local list="${_STAGE3_KEYRING}/service-keys.gpg"
+    timeout 60 gpg --homedir "${_STAGE3_KEYRING}" --batch --no-tty \
+        --keyserver hkps://keys.gentoo.org --recv-keys "${GENTOO_GPG_KEY}" || true
+    if _stage3_gpg --list-keys "${GENTOO_GPG_KEY}" &>/dev/null; then return 0; fi
+
+    echo "No key from keys.gentoo.org, trying ${GENTOO_KEYS_URL}"
+    wget -q -T 30 -O "${list}" "${GENTOO_KEYS_URL}" || return 1
+    # It fails when one of the many keys is of a kind this gpg does not know
+    _stage3_gpg --import "${list}" || true
+    _stage3_gpg --list-keys "${GENTOO_GPG_KEY}"
+}
+
+# _stage3_signed_text <file> — What Gentoo has signed in it, and nothing else
+#
+# `gpg --verify` says that there is a good signature in the file, not that all of the file is
+# signed: a checksum put in front of the signed part passed (gentoo#9). And it says so for
+# every key it has, also for one that has expired.
+_stage3_signed_text() {
+    local text="${_STAGE3_KEYRING}/signed" status
+    status=$(_stage3_gpg --status-fd 1 --yes --output "${text}" --decrypt "$1" 2>>"${LOG_FILE}") || return 1
+    awk -v key="${GENTOO_GPG_KEY}" '
+        $2 == "GOODSIG" { good++ }
+        $2 == "VALIDSIG" && $NF == key { ours++ }
+        END { exit !(good == 1 && ours == 1) }' <<< "${status}" || return 1
+    cat "${text}"
+}
+
+# _stage3_refuse <reason> — Not used and not kept: --resume would find the same file again
+_stage3_refuse() {
+    rm -f "${STAGE3_FILE}" "${STAGE3_FILE}.DIGESTS"
+    stage3_drop_keyring
+    die "The stage3 is refused: $1. It was deleted, nothing of it was used. ./install.sh --resume downloads it again. If that is refused as well, something between this computer and Gentoo changes it."
+}
+
+# stage3_verify — Is the tarball the one Gentoo has signed?
+#
+# Skipping it is not offered: everything installed later is built with what is in there.
 stage3_verify() {
     einfo "Verifying stage3 integrity..."
 
@@ -90,41 +148,32 @@ stage3_verify() {
     fi
     local file="${STAGE3_FILE}"
 
-    # Import Gentoo release key
-    try "Importing Gentoo GPG key" \
-        gpg --keyserver hkps://keys.gentoo.org --recv-keys "${GENTOO_GPG_KEY}"
+    _STAGE3_KEYRING=$(mktemp -d "${TMPDIR:-/tmp}/gentoo-key.XXXXXX") || die "Cannot create a temporary directory"
+    TRY_NO_CONTINUE=1 try "Getting the key Gentoo signs with" _stage3_fetch_key
 
-    # Verify GPG signature (DIGESTS is clearsigned)
-    try "Verifying GPG signature" \
-        gpg --verify "${file}.DIGESTS"
+    local signed
+    if ! signed=$(_stage3_signed_text "${file}.DIGESTS"); then
+        _stage3_refuse "its checksums are not signed by Gentoo"
+    fi
+    einfo "The checksums are signed by Gentoo"
 
-    # Verify SHA512
-    einfo "Checking SHA512 checksum..."
-    local expected_hash
-    # Extract hash from SHA512 section only (BLAKE2B section comes first in DIGESTS)
-    expected_hash=$(awk -v fname="$(basename "${file}")" '
-        /^# SHA512/ { in_sha512=1; next }
-        /^#/ { in_sha512=0 }
-        in_sha512 && $0 ~ fname && !/CONTENTS/ { print $1; exit }
-    ' "${file}.DIGESTS")
-
+    # The BLAKE2B section comes first, and the list of files has sections of its own
+    local expected_hash actual_hash
+    expected_hash=$(awk -v name="${file##*/}" '
+        /^#/ { sha512 = /^# SHA512/ }
+        sha512 && $2 == name { print $1; exit }' <<< "${signed}")
     if [[ -z "${expected_hash}" ]]; then
-        eerror "Could not extract SHA512 hash from DIGESTS file"
-        eerror "Refusing to proceed with unverified stage3"
-        return 1
+        _stage3_refuse "there is no SHA512 of ${file##*/} among the signed checksums"
     fi
 
-    local actual_hash
     actual_hash=$(sha512sum "${file}" | awk '{print $1}')
-
-    if [[ "${expected_hash}" == "${actual_hash}" ]]; then
-        einfo "SHA512 checksum verified"
-    else
-        eerror "SHA512 mismatch!"
-        eerror "Expected: ${expected_hash}"
-        eerror "Actual:   ${actual_hash}"
-        die "Stage3 integrity check failed"
+    if [[ "${expected_hash}" != "${actual_hash}" ]]; then
+        elog "Expected: ${expected_hash}"
+        elog "Actual:   ${actual_hash}"
+        _stage3_refuse "it does not match the signed checksum"
     fi
+    stage3_drop_keyring
+    einfo "SHA512 checksum verified"
 }
 
 # stage3_extract — Extract stage3 to mountpoint

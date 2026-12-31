@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+# tests/test_stage3.sh — podpis i suma stage3 (gentoo#9)
+#
+# Prawdziwy gpg i prawdziwe podpisy kluczami założonymi na czas testu. Podstawione jest
+# tylko to, co idzie do sieci: serwer kluczy i wget.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REAL_GPG=$(command -v gpg) || { echo "SKIP: brak gpg"; exit 0; }
+
+# Krótka ścieżka: gpg zakłada w tym katalogu gniazda, a te mają limit długości
+T="$(mktemp -d /tmp/stage3.XXXXXX)"
+trap 'gpgconf --homedir "${T}/klucze" --kill all 2>/dev/null || true; rm -rf "${T}"' EXIT
+mkdir -m 700 "${T}/klucze" "${T}/root"; mkdir "${T}/bin" "${T}/mnt" "${T}/tmp"
+
+PASS=0
+FAIL=0
+assert_eq() {
+    if [[ "$2" == "$3" ]]; then echo "  PASS: $1"; (( PASS++ )) || true
+    else echo "  FAIL: $1 — expected '$2', got '$3'"; (( FAIL++ )) || true; fi
+}
+
+# --- Klucze -------------------------------------------------------------------
+# _key <nazwa> [data, w której powstaje i jest ważny rok]
+_key() {
+    "${REAL_GPG}" --homedir "${T}/klucze" ${2:+--faked-system-time "$2"} --batch --quiet --passphrase '' \
+        --quick-gen-key "$1@example.org" ed25519 sign "$(if [[ -n "${2:-}" ]]; then echo 1y; else echo never; fi)" 2>/dev/null
+    "${REAL_GPG}" --homedir "${T}/klucze" --batch --quiet --export "$1@example.org" > "${T}/$1.key"
+    "${REAL_GPG}" --homedir "${T}/klucze" --with-colons --list-keys "$1@example.org" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }'
+}
+OURS=$(_key ours)
+_key other >/dev/null
+OLD=$(_key old 20200101T000000)
+# Zbiór kluczy pobierany po HTTPS ma ich wiele, nasz jest jednym z nich
+cat "${T}/other.key" "${T}/ours.key" > "${T}/bundle.key"
+
+cat > "${T}/bin/gpg" <<STUB
+#!/usr/bin/env bash
+echo "gpg \$*" >> "${T}/calls"
+home=""; while [[ \$# -gt 0 ]]; do
+    case "\$1" in --homedir) home="\$2" ;; --recv-keys) asked=1 ;; esac
+    args+=("\$1"); shift
+done
+if [[ -n "\${asked:-}" ]]; then
+    [[ -e "${T}/keyserver" ]] || exit 2
+    exec "${REAL_GPG}" \${home:+--homedir "\${home}"} --batch --import "${T}/keyserver"
+fi
+exec "${REAL_GPG}" "\${args[@]}"
+STUB
+cat > "${T}/bin/wget" <<STUB
+#!/usr/bin/env bash
+echo "wget \$*" >> "${T}/calls"
+while [[ \$# -gt 0 ]]; do if [[ "\$1" == -O ]]; then out="\$2"; fi; shift; done
+[[ -e "${T}/https" ]] || exit 4
+cp "${T}/https" "\${out}"
+STUB
+chmod +x "${T}/bin/gpg" "${T}/bin/wget"
+
+# --- Plik i jego sumy ---------------------------------------------------------
+NAME=stage3-amd64-desktop-systemd-20261231T001550Z.tar.xz
+FILE="${T}/mnt/${NAME}"
+_sum() { sha512sum | cut -d' ' -f1; }
+# _digests <klucz> <suma sha512> [data podpisu] — tak wygląda prawdziwy plik: BLAKE2B przed SHA512, potem to samo dla listy plików
+_digests() {
+    printf '# BLAKE2B HASH\n%s  %s\n# SHA512 HASH\n%s  %s\n# BLAKE2B HASH\n%s  %s.CONTENTS.gz\n# SHA512 HASH\n%s  %s.CONTENTS.gz\n' \
+        b1a2 "${NAME}" "$2" "${NAME}" b3a4 "${NAME}" c5d6 "${NAME}" |
+        "${REAL_GPG}" --homedir "${T}/klucze" ${3:+--faked-system-time "$3"} --batch --quiet --yes -u "$1@example.org" --clearsign -o "${FILE}.DIGESTS" 2>/dev/null
+}
+GOOD=$(echo stage3 | _sum); FAKE=$(echo podrobiony | _sum)
+# _fresh — dobry plik, dobry podpis, serwer kluczy odpowiada
+_fresh() {
+    rm -rf "${T:?}"/{keyserver,https,calls,menu,mnt,points}; mkdir -p "${T}/mnt" "${T}/points"
+    echo stage3 > "${FILE}"; _digests ours "${GOOD}"; cp "${T}/ours.key" "${T}/keyserver"
+}
+
+# _verify — faza tak, jak ją woła instalator: stderr w logu, ekran pod fd 4.
+# Wypisuje "accepted" albo "refused"; ekran zostaje w ${T}/screen, log w ${T}/log
+_verify() {
+    local rc
+    # Nie w warunku: tam bash wyłącza set -e, a instalator na nim polega
+    set +e
+    ( set -euo pipefail; shopt -s inherit_errexit
+      export _GENTOO_INSTALLER=1 LIB_DIR="${SCRIPT_DIR}/lib" DATA_DIR="${SCRIPT_DIR}/data" LOG_FILE="${T}/log" SKIPPED_LOG="${T}/skipped" \
+          CHECKPOINT_DIR="${T}/points" MOUNTPOINT="${T}/mnt" TMPDIR="${T}/tmp" GNUPGHOME="${T}/root" GENTOO_GPG_KEY="${KEY:-${OURS}}" \
+          NON_INTERACTIVE="${NON_INTERACTIVE:-1}" DRY_RUN="${DRY_RUN:-0}" DIALOG_CMD=true PATH="${T}/bin:${PATH}"
+      : > "${T}/log"
+      for m in constants logging utils stage3; do source "${LIB_DIR}/${m}.sh"; done
+      dialog_menu() { printf '%s\n' "$@" >> "${T}/menu"; if [[ -n "${ANSWER:-}" ]]; then eval "${ANSWER}"; else echo abort; fi; }
+      exec 4>"${T}/screen" 2>>"${T}/log"
+      stage3_verify
+      checkpoint_set stage3_verify
+    ) >/dev/null 2>&1
+    rc=$?
+    set -e
+    if [[ ${rc} -eq 0 ]]; then echo accepted; else echo refused; fi
+}
+_left() { local f; for f in "${FILE}" "${FILE}.DIGESTS"; do if [[ -e "${f}" ]]; then printf '%s ' "${f##*.}"; fi; done; }
+_verified() { if grep -q 'SHA512 checksum verified' "${T}/log"; then echo tak; else echo nie; fi; }
+
+echo "=== Dobry plik ==="
+_fresh
+assert_eq "nasz podpis, suma się zgadza" "accepted" "$(_verify)"
+assert_eq "…i tak to nazywa" "tak" "$(_verified)"
+assert_eq "…plik zostaje do rozpakowania" "xz DIGESTS " "$(_left)"
+assert_eq "baza kluczy roota na nośniku bez zmian" "" "$(find "${T}/root" -type f)"
+assert_eq "katalog z kluczem posprzątany" "" "$(find "${T}/tmp" -mindepth 1)"
+_fresh; rm "${T}/keyserver"; cp "${T}/bundle.key" "${T}/https"
+assert_eq "serwer kluczy milczy: klucz ze zbioru po HTTPS" "accepted" "$(_verify)"
+
+echo "=== Podrobiony plik ==="
+# _refused <opis> — odmowa, bez słowa o zgodnej sumie, plik znika, powód na ekranie
+_refused() {
+    assert_eq "$1" "refused" "$(_verify)"
+    assert_eq "…nie mówi, że suma się zgadza" "nie" "$(_verified)"
+    assert_eq "…niczego nie zostawia do rozpakowania" "" "$(_left)"
+    assert_eq "…powód jest na ekranie, nie tylko w logu" "tak" "$(if grep -q "$2" "${T}/screen"; then echo tak; else echo nie; fi)"
+}
+_fresh; echo podrobiony > "${FILE}"
+_refused "podpis dobry, suma inna" "does not match"
+
+_fresh; echo podrobiony > "${FILE}"
+{ printf '# SHA512 HASH\n%s  %s\n\n' "${FAKE}" "${NAME}"; cat "${FILE}.DIGESTS"; } > "${T}/d"; mv "${T}/d" "${FILE}.DIGESTS"
+_refused "suma dopisana przed podpisaną częścią się nie liczy" "does not match"
+
+_fresh; echo podrobiony > "${FILE}"; _digests ours c0de
+printf '\n# SHA512 HASH\n%s  %s\n' "${FAKE}" "${NAME}" >> "${FILE}.DIGESTS"
+_refused "ani dopisana za nią" "does not match"
+
+_fresh; echo podrobiony > "${FILE}"; _digests other "${FAKE}"; cp "${T}/bundle.key" "${T}/keyserver"
+_refused "podpis innym kluczem, który też jest w zbiorze" "not signed"
+
+_fresh; echo podrobiony > "${FILE}"; _digests other "${FAKE}"; cat "${FILE}.DIGESTS" > "${T}/d"; _digests ours "${GOOD}"; cat "${FILE}.DIGESTS" >> "${T}/d"; mv "${T}/d" "${FILE}.DIGESTS"
+cp "${T}/bundle.key" "${T}/keyserver"
+_refused "dwa podpisane teksty, nasz jest drugi" "not signed"
+
+_fresh; echo podrobiony > "${FILE}"; sed -i "s/${GOOD}/${FAKE}/" "${FILE}.DIGESTS"
+_refused "suma zmieniona po podpisaniu" "not signed"
+
+_fresh; echo podrobiony > "${FILE}"; printf '# SHA512 HASH\n%s  %s\n' "${FAKE}" "${NAME}" > "${FILE}.DIGESTS"
+_refused "bez podpisu" "not signed"
+
+_fresh; rm "${FILE}.DIGESTS"
+_refused "pliku z sumami nie ma" "not signed"
+
+_fresh; _digests old "${GOOD}" 20200601T000000; cp "${T}/old.key" "${T}/keyserver"
+KEY="${OLD}" _refused "klucz stracił ważność" "not signed"
+
+echo "=== Podpis bez sumy tego pliku ==="
+_fresh; printf '# BLAKE2B HASH\n%s  %s\n# SHA512 HASH\n%s  %s.CONTENTS.gz\n' "${GOOD}" "${NAME}" "${GOOD}" "${NAME}" |
+    "${REAL_GPG}" --homedir "${T}/klucze" --batch --quiet --yes -u ours@example.org --clearsign -o "${FILE}.DIGESTS" 2>/dev/null
+_refused "jest tylko BLAKE2B i suma listy plików" "no SHA512"
+
+echo "=== Klucza nie da się pobrać ==="
+_fresh; rm "${T}/keyserver"
+assert_eq "bez pytania: koniec" "refused" "$(_verify)"
+assert_eq "…plik zostaje, nic mu nie zarzucono" "xz DIGESTS " "$(_left)"
+_fresh; rm "${T}/keyserver"
+assert_eq "z pytaniem: przerwane" "refused" "$(NON_INTERACTIVE=0 _verify)"
+assert_eq "…pominąć się nie da" "retry shell log abort" "$(grep -xE 'retry|shell|continue|log|abort' "${T}/menu" | paste -sd' ')"
+_fresh; mv "${T}/keyserver" "${T}/later"
+assert_eq "…a ponowienie działa, gdy sieć wróci" "accepted" "$(NON_INTERACTIVE=0 ANSWER="mv '${T}/later' '${T}/keyserver'; echo retry" _verify)"
+_fresh; cp "${T}/other.key" "${T}/keyserver"
+assert_eq "serwer oddaje inny klucz: to nie jest klucz" "refused" "$(_verify)"
+
+_fresh; rm "${T}/keyserver"; cp "${T}/other.key" "${T}/https"
+assert_eq "w zbiorze po HTTPS nie ma naszego klucza" "refused" "$(_verify)"
+assert_eq "…to brak klucza, nie zły plik: plik zostaje" "xz DIGESTS " "$(_left)"
+# Przerwane w tym miejscu zostawiłoby katalog i dirmngr. Sprząta je pułapka wyjścia instalatora.
+_fresh; rm -rf "${T:?}/tmp"; mkdir "${T}/tmp"
+( export _GENTOO_INSTALLER=1 LIB_DIR="${SCRIPT_DIR}/lib" LOG_FILE=/dev/null TMPDIR="${T}/tmp"
+  for m in constants logging utils stage3; do source "${LIB_DIR}/${m}.sh"; done
+  restore_terminal() { :; }; remove_bundled_gum() { :; }; release_all_untouched() { :; }; release_lock() { :; }
+  eval "$(sed -n '/^cleanup() {/,/^}/p' "${SCRIPT_DIR}/install.sh")"
+  trap cleanup EXIT
+  _STAGE3_KEYRING=$(mktemp -d "${T}/tmp/gentoo-key.XXXXXX"); exit 130 ) >/dev/null 2>&1 || true
+assert_eq "Ctrl-C przy pobieraniu klucza: katalog znika" "" "$(find "${T}/tmp" -mindepth 1)"
+
+echo "=== Wznowienie po odmowie ==="
+_fresh; echo podrobiony > "${FILE}"; touch "${T}/points/stage3_download"; _verify >/dev/null
+assert_eq "faza nie jest uznana za zrobioną" "stage3_download" "$(command ls "${T}/points")"
+assert_eq "…a pobranie idzie od nowa" "again" "$(
+    export _GENTOO_INSTALLER=1 LIB_DIR="${SCRIPT_DIR}/lib" LOG_FILE=/dev/null CHECKPOINT_DIR="${T}/points" MOUNTPOINT="${T}/mnt"
+    for m in constants logging utils; do source "${LIB_DIR}/${m}.sh"; done
+    if checkpoint_validate stage3_download; then echo "not again"; else echo again; fi )"
+
+echo "=== Próba na sucho ==="
+_fresh; rm "${T}/keyserver" "${FILE}" "${FILE}.DIGESTS"
+assert_eq "niczego nie pobiera" "accepted " "$(DRY_RUN=1 _verify) $(cat "${T}/calls" 2>/dev/null || true)"
+
+echo ""
+echo "=== Results ==="
+echo "Passed: ${PASS}"
+echo "Failed: ${FAIL}"
+[[ ${FAIL} -eq 0 ]]
