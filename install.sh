@@ -75,6 +75,43 @@ source "${DATA_DIR}/gpu_database.sh"
 source "${DATA_DIR}/mirrors.sh"
 source "${DATA_DIR}/use_flags_desktop.sh"
 
+# --- One instance at a time ---
+# Two installers share the log, the config, the checkpoints and the mount point (gentoo#28)
+_LOCK_HELD=0
+_LOCK_REFUSED=0
+if [[ ${EUID} -eq 0 ]]; then
+    : "${LOCK_FILE:=/run/gentoo-installer.pid}"
+else
+    : "${LOCK_FILE:=${TMPDIR:-/tmp}/gentoo-installer-${UID}.pid}"
+fi
+
+# take_lock — Stop here when another installer is at work
+take_lock() {
+    local other="" cmdline=""
+    if ( set -o noclobber; echo "$$" > "${LOCK_FILE}" ) 2>/dev/null; then
+        _LOCK_HELD=1
+        return 0
+    fi
+    read -r other 2>/dev/null < "${LOCK_FILE}" || true
+    if [[ "${other}" =~ ^[0-9]+$ && "${other}" != "$$" ]]; then
+        cmdline=$(tr '\0' ' ' 2>/dev/null < "/proc/${other}/cmdline") || cmdline=""
+    fi
+    if [[ "${cmdline}" == *install.sh* ]]; then
+        # Not eerror: the log belongs to the other one
+        echo "The installer is already running (process ${other}). Nothing was changed. Go back to its window, or end it there with Ctrl-C." >&2
+        _LOCK_REFUSED=1
+        exit 1
+    fi
+    # Left by one that was killed
+    rm -f "${LOCK_FILE}"
+    echo "$$" > "${LOCK_FILE}"
+    _LOCK_HELD=1
+}
+
+release_lock() {
+    if [[ ${_LOCK_HELD} -eq 1 ]]; then rm -f "${LOCK_FILE}"; _LOCK_HELD=0; fi
+}
+
 # --- Cleanup trap ---
 cleanup() {
     local rc=$?
@@ -84,17 +121,17 @@ cleanup() {
     # Flush accumulated terminal responses so they don't spill into the shell
     dd if=/dev/tty of=/dev/null bs=4096 count=100 iflag=nonblock 2>/dev/null || true
 
-    if [[ "${_IN_CHROOT:-0}" != "1" ]]; then
-        # Only do cleanup in outer process
-        if mountpoint -q "${MOUNTPOINT}/proc" 2>/dev/null; then
-            ewarn "Cleaning up mount points..."
-            chroot_teardown || true
-        fi
+    # Only mounts this process has made. Looking at the mount point alone, a second
+    # `./install.sh --help` took /proc and /dev away from a running installation.
+    if [[ "${_CHROOT_MOUNTED:-0}" == "1" ]]; then
+        ewarn "Cleaning up mount points..."
+        chroot_teardown || true
     fi
     release_all_untouched || true
     if [[ -n "${_DRY_DIR:-}" ]]; then rm -rf "${_DRY_DIR}"; fi
     if [[ -n "${_RESUME_DIR:-}" ]]; then rm -rf "${_RESUME_DIR}"; fi
-    if [[ ${rc} -ne 0 ]]; then
+    release_lock
+    if [[ ${rc} -ne 0 && ${_LOCK_REFUSED} -eq 0 ]]; then
         eerror "Installer exited with code ${rc}"
         eerror "Log file: ${LOG_FILE}"
     fi
@@ -671,12 +708,18 @@ main() {
         export CHECKPOINT_DIR
     fi
 
-    # A dry run must not touch the checkpoints, the config or the mount point of a
-    # real installation, not even of one that was interrupted.
+    # A dry run may go on next to a real installation: it has files of its own. Only
+    # --configure writes the usual config in either case.
+    if [[ "${MODE}" != "chroot" ]] && [[ "${DRY_RUN}" != "1" || "${MODE}" == "configure" ]]; then take_lock; fi
+
+    # A dry run must not touch the checkpoints, the config, the log or the mount point
+    # of a real installation, not even of one that was interrupted.
     if [[ "${DRY_RUN}" == "1" && "${MODE}" != "chroot" ]]; then
         _DRY_DIR=$(mktemp -d "${TMPDIR:-/tmp}/gentoo-dry-run.XXXXXX")
         MOUNTPOINT="${_DRY_DIR}/target"
         CHECKPOINT_DIR="${_DRY_DIR}/checkpoints"
+        SKIPPED_LOG="${_DRY_DIR}/skipped.log"
+        LOG_FILE="${LOG_FILE%.log}-dry-run.log"    # stays, there may be something to read in it
         # --install reads its config, --configure is run to get one
         if [[ "${MODE}" == "full" || "${MODE}" == "resume" ]]; then CONFIG_FILE="${_DRY_DIR}/config"; fi
     elif [[ "${MODE}" == "resume" ]]; then

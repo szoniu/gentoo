@@ -2,6 +2,9 @@
 # chroot.sh — Enter/exit chroot, bind mounts, cleanup
 source "${LIB_DIR}/protection.sh"
 
+# 1 = the bind mounts are this process's own, so its exit trap may remove them
+_CHROOT_MOUNTED=0
+
 # chroot_setup — Prepare chroot environment with bind mounts
 chroot_setup() {
     einfo "Setting up chroot environment..."
@@ -15,6 +18,7 @@ chroot_setup() {
     # Lazy unmounts from chroot_teardown may leave broken mountpoints that pass
     # mountpoint -q but have non-functional /dev/fd, /dev/tty etc.
     chroot_teardown 2>/dev/null || true
+    _CHROOT_MOUNTED=1
 
     # Bind mount /proc
     try "Mounting /proc" mount -t proc /proc "${MOUNTPOINT}/proc"
@@ -64,6 +68,7 @@ chroot_teardown() {
         umount -l "${mnt}" 2>/dev/null || true
     done
 
+    _CHROOT_MOUNTED=0
     einfo "Chroot teardown complete"
 }
 

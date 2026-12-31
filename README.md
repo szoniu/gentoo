@@ -382,6 +382,8 @@ Co przetrwało na dysku docelowym:
 - **Checkpointy** — pliki w `/tmp/gentoo-installer-checkpoints/` na partycji docelowej
 - **Config** — `/tmp/gentoo-installer.conf` na partycji docelowej (zapisywany po fazie partycjonowania)
 
+Naraz działa jeden instalator: drugi odmawia z numerem procesu pierwszego i niczego nie zmienia. `--help` i `--dry-run` można uruchomić obok; log próby na sucho to `/tmp/gentoo-installer-dry-run.log`.
+
 `--resume` **nigdy nie partycjonuje ani nie formatuje**: montuje znalezioną instalację albo kończy komunikatem. Nazwy partycji przelicza od miejsca, w którym znalazł dane, więc inna kolejność dysków po restarcie nie szkodzi. Gdy znajdzie kilka przerwanych instalacji, pyta, którą wybrać.
 
 Jeśli config nie przetrwał, instalator odczytuje ustawienia z zainstalowanego systemu, a o resztę pyta w kreatorze. Wybierz tam ten sam dysk; wybór innego to nowa instalacja na nim, a przerwana zostaje nietknięta.
