@@ -358,7 +358,7 @@ presets/desktop-intel-systemd.conf    # Intel + systemd + ext4
 
 Presety są **przenośne między maszynami** — wartości sprzętowe (CPU, GPU, dysk) są automatycznie re-wykrywane przy imporcie. Czyli: konfigurujesz raz, instalujesz na wielu komputerach.
 
-Możesz też wyeksportować własny preset w ekranie 17 wizarda.
+Możesz też wyeksportować własny preset w ekranie 17 wizarda. **Hashy haseł w presecie nie ma**, chyba że wybierzesz to przy zapisie (presety zapisane przed 31.12.2026 je mają, więc usuń z nich linie `ROOT_PASSWORD_HASH` i `USER_PASSWORD_HASH`, zanim komuś je dasz); bez nich kreator pyta o hasła po wczytaniu.
 
 ## Co jeśli coś pójdzie nie tak
 
