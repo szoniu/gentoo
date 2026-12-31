@@ -97,30 +97,60 @@ stage3_drop_keyring() {
     _STAGE3_KEYRING=""
 }
 
-# _stage3_has_key [fresh] — Is the release key in the keyring? "fresh": and not expired
-_stage3_has_key() {
-    _stage3_gpg --with-colons --list-keys "${GENTOO_GPG_KEY}" 2>/dev/null |
-        awk -F: -v fresh="${1:-}" '$1 == "pub" { found = (fresh == "" || $2 !~ /[er]/) } END { exit !found }'
+# _stage3_within <seconds> <command...> — With a time limit, and Ctrl-C works all the same:
+# otherwise timeout is in a process group of its own, which the terminal does not reach
+_stage3_within() {
+    local -a options=()
+    if timeout --foreground 1 true &>/dev/null; then options=(--foreground); fi     # not in busybox
+    timeout "${options[@]}" "$@"
 }
 
-# _stage3_fetch_key — The release key, from the keyserver or from the list of keys of Gentoo
-#
-# The second way needs nothing but HTTPS: many networks let no keyserver through, and the
-# part of gpg that asks one does not work on every live medium. It is also asked when the
-# keyserver has an old copy, from before the key was extended.
-_stage3_fetch_key() {
-    local list="${_STAGE3_KEYRING}/service-keys.gpg"
-    timeout 60 gpg --homedir "${_STAGE3_KEYRING}" --batch --no-tty \
-        --keyserver hkps://keys.gentoo.org --recv-keys "${GENTOO_GPG_KEY}" || true
-    if _stage3_has_key fresh; then return 0; fi
+# _stage3_add_key <local|keyserver|list> — One place the release key can come from. Where it
+# comes from does not matter, it has to have the fingerprint GENTOO_GPG_KEY.
+_stage3_add_key() {
+    local file
+    case "$1" in
+        local)
+            # A Gentoo medium has it. In the keyring of root it is when the user has put it there,
+            # in a network that lets neither of the other two through.
+            for file in /usr/share/openpgp-keys/gentoo-release.asc /usr/share/openpgp-keys/gentoo-release.asc.*; do
+                if [[ -s "${file}" ]]; then _stage3_gpg --import "${file}" || true; fi
+            done
+            # Asked for a key it has not, gpg would make a keyring there
+            if [[ -n "$(find "${GNUPGHOME:-${HOME:-/root}/.gnupg}" -name 'pubring*' 2>/dev/null)" ]]; then
+                gpg --batch --no-tty --no-auto-check-trustdb --export "${GENTOO_GPG_KEY}" | _stage3_gpg --import || true
+            fi ;;
+        keyserver)
+            _stage3_within 60 gpg --homedir "${_STAGE3_KEYRING}" --batch --no-tty \
+                --keyserver hkps://keys.gentoo.org --recv-keys "${GENTOO_GPG_KEY}" ;;
+        list)
+            file="${_STAGE3_KEYRING}/service-keys.gpg"
+            _stage3_within 90 wget -q -T 20 -O "${file}" "${GENTOO_KEYS_URL}" || return 1
+            # It fails when one of the many keys is of a kind this gpg does not know
+            _stage3_gpg --import "${file}" || true ;;
+    esac
+}
 
-    echo "No valid key from keys.gentoo.org, trying ${GENTOO_KEYS_URL}"
-    if timeout 90 wget -q -T 20 -O "${list}" "${GENTOO_KEYS_URL}"; then
-        # It fails when one of the many keys is of a kind this gpg does not know
-        _stage3_gpg --import "${list}" || true
-    fi
-    # Expired, it will do: _stage3_signed_text says then that it is about the clock
-    _stage3_has_key
+# _stage3_get_key <file> — The release key, good enough to judge the signature of this file
+#
+# A copy of the key can be old: from before it was extended, or before the subkey was added
+# that Gentoo signs with now. So one place after the other is asked until the answer is
+# certain. The last one needs nothing but HTTPS: many networks let no keyserver through, and
+# the part of gpg that asks one does not work on every live medium.
+#
+# Fails when it is not certain and a place did not answer: nothing is wrong with the file then.
+_stage3_get_key() {
+    local from rc=3 answered=1
+    for from in local keyserver list; do
+        answered=0
+        echo "Looking for the key of Gentoo: ${from}"
+        _stage3_add_key "${from}" || answered=1
+        rc=0; _stage3_signed_text "$1" >/dev/null || rc=$?
+        if [[ ${rc} -ne 2 && ${rc} -ne 3 ]]; then return 0; fi
+    done
+    # By the clock of this computer the key is not valid, wherever it comes from
+    if [[ ${rc} -eq 2 ]]; then return 0; fi
+    [[ ${answered} -eq 0 ]] && _stage3_gpg --list-keys "${GENTOO_GPG_KEY}"
 }
 
 # _stage3_signed_text <file> — What Gentoo has signed in it, and nothing else
@@ -129,8 +159,9 @@ _stage3_fetch_key() {
 # signed: a checksum put in front of the signed part passed (gentoo#9). And it says so for
 # every key it has.
 #
-# Returns 1 when it is not signed by Gentoo, 2 when that cannot be told: the clock is wrong,
-# or gpg could not do its work. Prints the reason then.
+# Returns 1 when it is not signed by Gentoo. 3 when the key it is signed with is not known: not
+# by Gentoo, or by a newer key. 2 when it cannot be told, and prints the reason: the clock is
+# wrong, or gpg could not do its work.
 _stage3_signed_text() {
     local text="${_STAGE3_KEYRING}/signed" status rc=0 ours
     status=$(_stage3_gpg --status-fd 1 --yes --output "${text}" --decrypt "$1" 2>>"${LOG_FILE}") || rc=$?
@@ -141,19 +172,26 @@ _stage3_signed_text() {
         $2 == "PLAINTEXT" { texts++ }
         $2 == "NEWSIG" { sigs++ }
         $2 == "NODATA" { nothing = 1 }
+        $2 == "NO_PUBKEY" { unknown = 1 }
+        $2 == "ERROR" { broken = 1 }
         $2 == "GOODSIG" { good++ }
         $2 == "VALIDSIG" && $NF == key { valid++ }
         # Before its first day gpg calls the key unknown, after the last one expired
         ($2 == "EXPKEYSIG" || $2 == "ERRSIG") && index(ours, $3) { clock = 1 }
         END {
             if (rc == 0 && texts == 1 && sigs == 1 && good == 1 && valid == 1) print "good"
+            # More than one message in the file: nobody at Gentoo makes that
+            else if (broken) print "bad"
             else if (clock) print "clock"
-            else if (rc != 0 && !sigs && !nothing) print "failed"
+            else if (unknown) print "unknown"
+            # Nothing was looked at, or it was good and could not be written down
+            else if (rc != 0 && !nothing && good == sigs && valid == sigs) print "failed"
             else print "bad"
         }' <<< "${status}")" in
         good)   cat "${text}" ;;
         clock)  echo "by the clock of this computer ($(date '+%Y-%m-%d %H:%M')) the key of Gentoo is not valid. Set it: date -u MMDDhhmmYYYY"; return 2 ;;
         failed) echo "gpg could not do its work (is ${TMPDIR:-/tmp} full?), see ${LOG_FILE}"; return 2 ;;
+        unknown) return 3 ;;
         *)      return 1 ;;
     esac
 }
@@ -184,7 +222,7 @@ stage3_verify() {
     if [[ ! -s "${file}.DIGESTS" ]]; then _stage3_refuse "the file with its checksums is missing"; fi
 
     _STAGE3_KEYRING=$(mktemp -d "${TMPDIR:-/tmp}/gentoo-key.XXXXXX") || die "Cannot create a temporary directory"
-    TRY_NO_CONTINUE=1 try "Getting the key Gentoo signs with" _stage3_fetch_key
+    TRY_NO_CONTINUE=1 try "Getting the key Gentoo signs with" _stage3_get_key "${file}.DIGESTS"
 
     local signed rc=0
     signed=$(_stage3_signed_text "${file}.DIGESTS") || rc=$?

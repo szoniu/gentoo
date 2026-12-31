@@ -134,6 +134,15 @@ _fresh; echo podrobiony > "${FILE}"; _digests other "${FAKE}"; cat "${FILE}.DIGE
 cp "${T}/bundle.key" "${T}/keyserver"
 _refused "dwa podpisane teksty, nasz jest drugi" "not signed"
 
+_fresh; echo podrobiony > "${FILE}"; _digests ours "${GOOD}"; cat "${FILE}.DIGESTS" > "${T}/d"; _digests other "${FAKE}"; cat "${FILE}.DIGESTS" >> "${T}/d"; mv "${T}/d" "${FILE}.DIGESTS"
+cp "${T}/bundle.key" "${T}/keyserver"
+cp "${FILE}.DIGESTS" "${T}/two"
+_refused "to samo, nasz jest pierwszy" "not signed"
+# Z kluczem na nośniku sprawdzenie kończy się na pierwszym źródle
+_fresh; echo podrobiony > "${FILE}"; cp "${T}/two" "${FILE}.DIGESTS"; "${REAL_GPG}" --homedir "${T}/root" --batch --quiet --import "${T}/bundle.key" 2>/dev/null
+_refused "…także gdy klucz jest od razu" "not signed"
+rm -rf "${T:?}/root"; mkdir -m 700 "${T}/root"
+
 _fresh; echo podrobiony > "${FILE}"; _digests old "${FAKE}" 20200601T000000; cat "${FILE}.DIGESTS" > "${T}/d"; _digests ours "${GOOD}"; cat "${FILE}.DIGESTS" >> "${T}/d"; mv "${T}/d" "${FILE}.DIGESTS"
 cat "${T}/old.key" "${T}/ours.key" > "${T}/keyserver"
 _refused "to samo, pierwszy kluczem, który stracił ważność" "not signed"
@@ -172,13 +181,46 @@ _fresh; printf '#!/usr/bin/env bash\nexec "%s.now" --faked-system-time 20150101T
 mv "${T}/bin/gpg" "${T}/bin/gpg.now"; mv "${T}/late" "${T}/bin/gpg"; chmod +x "${T}/bin/gpg"
 _kept "zegar pokazuje 2015 rok" "clock"
 mv "${T}/bin/gpg.now" "${T}/bin/gpg"
-_fresh
-FIRST='_stage3_gpg() { local a=("$@") i; for i in "${!a[@]}"; do if [[ "${a[i]}" == --output ]]; then a[i+1]=/proc/nie/ma; fi; done; gpg --homedir "${_STAGE3_KEYRING}" --batch --no-tty --trust-model always "${a[@]}"; }' \
-    _kept "gpg nie ma gdzie pisać" "gpg could not"
+# _writing_to <plik> — gpg pisze podpisany tekst tam zamiast do katalogu z kluczem
+_writing_to() { echo '_stage3_gpg() { local a=("$@") i; for i in "${!a[@]}"; do if [[ "${a[i]}" == --output ]]; then a[i+1]='"$1"'; fi; done; gpg --homedir "${_STAGE3_KEYRING}" --batch --no-tty --trust-model always "${a[@]}"; }'; }
+_fresh; FIRST=$(_writing_to /proc/nie/ma) _kept "gpg nie ma gdzie pisać" "gpg could not"
+# Podpis jest wtedy sprawdzony i dobry, a tekstu brak
+_fresh; FIRST=$(_writing_to /dev/full) _kept "pełny dysk" "gpg could not"
 _fresh; cp "${T}/old.key" "${T}/keyserver"; "${REAL_GPG}" --homedir "${T}/klucze" --batch --quiet --export old@example.org ours@example.org > "${T}/https"
 _digests old "${GOOD}" 20200601T000000
 KEY="${OLD}" _verify >/dev/null
 assert_eq "serwer kluczy ma starą kopię klucza: pytana jest też lista po HTTPS" "1" "$(grep -c '^wget' "${T}/calls" || true)"
+
+echo "=== Skąd jest klucz ==="
+_fresh; rm "${T}/keyserver"; "${REAL_GPG}" --homedir "${T}/root" --batch --quiet --import "${T}/ours.key" 2>/dev/null
+assert_eq "bez sieci: ten, który użytkownik wczytał sobie w powłoce" "accepted" "$(_verify)"
+rm -rf "${T:?}/root"; mkdir -m 700 "${T}/root"
+# Gentoo podpisuje podkluczem. Nowy podklucz, a serwer kluczy ma kopię sprzed jego dodania
+cp "${T}/ours.key" "${T}/before.key"
+"${REAL_GPG}" --homedir "${T}/klucze" --batch --quiet --passphrase '' --quick-add-key "${OURS}" ed25519 sign never 2>/dev/null
+"${REAL_GPG}" --homedir "${T}/klucze" --batch --quiet --export ours@example.org > "${T}/ours.key"
+_fresh; cp "${T}/before.key" "${T}/keyserver"; cat "${T}/other.key" "${T}/ours.key" > "${T}/https"
+assert_eq "serwer kluczy nie zna nowego podklucza: zna go zbiór po HTTPS" "accepted" "$(_verify)"
+_fresh; cp "${T}/before.key" "${T}/keyserver"
+assert_eq "…a gdy zbioru nie ma, nie wiadomo" "refused" "$(_verify)"
+assert_eq "…więc plik zostaje" "xz DIGESTS " "$(_left)"
+_fresh; echo podrobiony > "${FILE}"; _digests other "${FAKE}"; cp "${T}/ours.key" "${T}/https"
+_refused "obcy klucz, którego nie zna nikt" "not signed"
+# timeout zakłada własną grupę procesów: Ctrl-C jej nie obejmuje, a bash czeka na koniec polecenia
+_fresh; printf '#!/bin/sh\ncase "$*" in *--recv-keys*) sleep 30 ;; esac\nexec "%s.now" "$@"\n' "${T}/bin/gpg" > "${T}/slow"; chmod +x "${T}/slow"; cp "${T}/bin/gpg" "${T}/bin/gpg.now"; cp "${T}/slow" "${T}/bin/gpg"
+cat > "${T}/run.sh" <<RUN
+export _GENTOO_INSTALLER=1 LIB_DIR="${SCRIPT_DIR}/lib" LOG_FILE=/dev/null MOUNTPOINT="${T}/mnt" DRY_RUN=0 NON_INTERACTIVE=1 LIVE_OUTPUT=1 TMPDIR="${T}/tmp" GNUPGHOME="${T}/root" PATH="${T}/bin:\${PATH}"
+for m in constants logging utils stage3; do source "\${LIB_DIR}/\${m}.sh"; done
+trap 'touch "${T}/stopped"; exit 130' INT
+stage3_verify
+RUN
+# W tle bash wyłącza SIGINT, env go przywraca
+setsid env --default-signal=INT bash "${T}/run.sh" >/dev/null 2>&1 & pid=$!
+for _ in $(seq 50); do if pgrep -s "${pid}" -x sleep >/dev/null; then break; fi; sleep 0.1; done
+kill -INT -- "-${pid}" 2>/dev/null || true; for _ in $(seq 30); do if [[ -e "${T}/stopped" ]]; then break; fi; sleep 0.1; done
+assert_eq "przerwanie w trakcie pobierania działa od razu" "tak" "$(if [[ -e "${T}/stopped" ]]; then echo tak; else echo nie; fi)"
+pkill -s "${pid}" 2>/dev/null || true; wait "${pid}" 2>/dev/null || true
+cp "${T}/bin/gpg.now" "${T}/bin/gpg"; rm -rf "${T:?}/tmp"; mkdir "${T}/tmp"
 
 echo "=== Klucza nie da się pobrać ==="
 _fresh; rm "${T}/keyserver"
