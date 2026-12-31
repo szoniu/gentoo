@@ -204,13 +204,19 @@ _stage3_get_key() {
         if [[ ${rc} -ne 2 && ${rc} -ne 3 ]]; then return 0; fi
         rc=3
     fi
-    rm -f "${_STAGE3_KEYRING}/not-asked"     # from a try before this one
+    # not-asked can be there from the last time, with the copy of this computer in the keyring.
+    # It goes when Gentoo has answered, and until then a good signature settles nothing.
     for from in keyserver list local; do
         echo "Looking for the key of Gentoo: ${from}"
-        if _stage3_add_key "${from}" && [[ "${from}" == "list" ]]; then asked=1; fi
-        if [[ "${from}" == "local" ]]; then : > "${_STAGE3_KEYRING}/not-asked"; fi
+        if [[ "${from}" == "local" ]]; then
+            _stage3_add_key local || true
+            : > "${_STAGE3_KEYRING}/not-asked"
+        elif _stage3_add_key "${from}"; then
+            rm -f "${_STAGE3_KEYRING}/not-asked"
+            if [[ "${from}" == "list" ]]; then asked=1; fi
+        fi
         rc=0; _stage3_signed_text "$1" >/dev/null || rc=$?
-        if [[ ${rc} -ne 2 && ${rc} -ne 3 ]]; then return 0; fi
+        if [[ ${rc} -ne 2 && ${rc} -ne 3 ]] && [[ "${from}" == "local" || ! -e "${_STAGE3_KEYRING}/not-asked" ]]; then return 0; fi
         if [[ ${asked} -eq 1 ]]; then break; fi
     done
     # By the clock of this computer the key is not valid, wherever it comes from

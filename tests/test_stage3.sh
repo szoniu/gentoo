@@ -383,6 +383,15 @@ assert_eq "…więc lista jest od Gentoo" "1" "$(grep -c "${D}.*${LISTA}" "${T}/
 _net; _serve "${D}" 1; mv "${T}/keyserver" "${T}/pozniej"; "${REAL_GPG}" --homedir "${T}/root" --batch --quiet --import "${T}/ours.key" 2>/dev/null
 THEN='mv "${T}/pozniej" "${T}/keyserver"; : > "${T}/calls"; stage3_verify || true' _get "" >/dev/null
 assert_eq "klucz z nośnika przy liście: przy sumach serwer kluczy jest pytany jeszcze raz" "1" "$(grep -c -- '--recv-keys' "${T}/calls" || true)"
+# Nie odpowiada też za drugim razem. Klucz jest już w pęku, więc sumy się zgadzają, ale nikt nie
+# potwierdził, że nie został odwołany
+_net; _serve "${D}" 1; mv "${T}/keyserver" "${T}/pozniej"; : > "${T}/skipped.log"; d="${T}/net/${D}/releases/amd64/autobuilds/${SCIEZKA}"
+printf '# SHA512 HASH\n%s  %s\n' "$(sha512sum "${d}" | cut -d' ' -f1)" "${SCIEZKA##*/}" | "${REAL_GPG}" --homedir "${T}/klucze" --batch --quiet --yes -u ours@example.org --clearsign -o "${d}.DIGESTS" 2>/dev/null
+assert_eq "klucz tylko z tego komputera: plik z dobrymi sumami przechodzi" "0" "$(THEN='SKIPPED_LOG="${T}/skipped.log"; : > "${T}/calls"; stage3_verify' _get "" | head -1 | cut -d' ' -f1)"
+assert_eq "nie odpowiada oba razy: mówi o tym od razu i na końcu" "1 1" \
+    "$(grep -c 'could not be asked whether' "${T}/log" || true) $(grep -c 'has been revoked' "${T}/skipped.log" || true)"
+assert_eq "…a drugie źródło klucza też jest pytane" "tak" "$(grep -q 'service-keys' "${T}/calls" && echo tak || echo nie)"
+mv "${T}/pozniej" "${T}/keyserver"
 rm -rf "${T:?}/root"; mkdir -m 700 "${T}/root"
 _net; _serve "${D}" 1; mv "${T}/bin/wget" "${T}/bin/wget.off"; cp "${T}/bin/fetch" "${T}/bin/curl"
 assert_eq "nośnik bez wget (Arch): curl" "0 stage3 z ${D}|sumy z ${D}" "$(FIRST='command() { [[ "$*" != "-v wget" ]] && builtin command "$@"; }; export -f command' _get "")"
