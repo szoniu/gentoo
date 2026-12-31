@@ -340,6 +340,10 @@ Installer automatycznie:
 
 Wystarczy wybrać "Dual-boot" w ekranie partycjonowania. Opcja pojawia się automatycznie gdy installer wykryje inny OS na dysku.
 
+**Hibernacja.** Zanim uruchomisz nośnik instalacyjny, wyłącz inne Linuksy normalnie, nie usypiaj ich na dysk: już sam start nośnika Gentoo kasuje sesję zapisaną na dowolnym dysku. Jeśli musisz, dopisz `noresume` do linii jądra w menu startowym nośnika.
+
+Zainstalowane Gentoo szuka uśpionej sesji tylko na partycji wymiany, którą założył albo dostał instalator (`resume=PARTUUID=...`), a bez niej nigdzie (`noresume`). Dzięki temu jego start nie kasuje sesji innego systemu, uśpionego na dowolnym dysku. Partycji wymiany dzielonej z innym systemem to nie dotyczy. Kto później doda własną partycję wymiany i chce na nią hibernować, zmienia `noresume` na `resume=PARTUUID=...` w `GRUB_CMDLINE_LINUX` (`/etc/default/grub`) i uruchamia `grub-mkconfig -o /boot/grub/grub.cfg`. Kto partycję wymiany usunie, zmienia to samo w drugą stronę: inaczej każdy start czeka na nią ponad 2 minuty.
+
 ## Presety (konfiguracja wielokrotnego użytku)
 
 Gotowe presety w `presets/`:

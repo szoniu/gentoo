@@ -161,7 +161,16 @@ _configure_grub() {
     # cmdline (seen on GPD Pocket 4), and the hardcoded "@" would be wrong
     # for a non-@ root subvolume. A post-mkconfig safety net in
     # bootloader_install re-adds it only if 10_linux somehow didn't.
-    local extra_params=""
+    #
+    # Hibernation: without resume= dracut takes a saved session from any swap partition on
+    # any disk, and the kernel erases one it cannot use. One start of Gentoo then lost the
+    # session of a system hibernated on another disk. So: our own swap partition, or none
+    # at all. By PARTUUID, which stays when the partition is formatted again.
+    local extra_params="noresume" swap_partuuid=""
+    if [[ "${SWAP_TYPE:-}" == "partition" && -n "${SWAP_PARTITION:-}" ]]; then
+        swap_partuuid=$(get_partuuid "${SWAP_PARTITION}") || swap_partuuid=""
+        if [[ -n "${swap_partuuid}" ]]; then extra_params="resume=PARTUUID=${swap_partuuid}"; fi
+    fi
 
     # UMPC portrait-panel quirk: fbcon for early console + panel_orientation
     # for KMS-aware compositors (KWin, Mutter). Without this the first boot
@@ -193,6 +202,8 @@ GRUB_TIMEOUT_STYLE=menu
 GRUB_DISTRIBUTOR="Gentoo"
 
 GRUB_CMDLINE_LINUX_DEFAULT="${default_params}"
+# noresume, or resume= with the swap partition of this system. Without either of them a
+# start loses the session that another system has saved by hibernation, on any disk.
 GRUB_CMDLINE_LINUX="${extra_params}"
 
 # Console settings

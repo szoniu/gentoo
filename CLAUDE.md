@@ -201,6 +201,7 @@ Dla btrfs dodaje `rootflags=subvol=@` (lub innego subvol jeśli `BTRFS_SUBVOLUME
 - **Po `useradd` i `chpasswd` przerwanych odcięciem prądu zostaje kopia `/etc/shadow` z hashami** (`shadow.cioXXXXXX`, w starszych wersjach `shadow+`) i blokada, przez którą `useradd` odmawia pracy. Sprząta je `_drop_account_leftovers`. Próba z prawdziwymi narzędziami: `tests/e2e/accounts.sh` (Docker).
 - **Pusta lista modułów jądra po odcięciu prądu Gentoo nie dotyczy** (zmierzone 30.12.2026): powtórzona faza robi `emerge` od nowa, `gentoo-kernel-bin` odbudowuje `modules.dep` przed obrazem. Sam `dracut` z pustą listą daje obraz bez modułów i kod 0, więc nie wołaj go bez `depmod`.
 - **`os-prober` w Gentoo montuje każdy btrfs do zapisu** (łatka `btrfs-subvolume-detection`, 1.85), więc na czas `grub-mkconfig` cudze btrfs są zablokowane (`_lock_neighbours`). Znajduje mimo to te same systemy, także nagle wyłączony, z dobrym subwoluminem: taki widzi przez nasz podgląd bez dziennika, więc jedno bez drugiego nie wystarcza (`tests/e2e/os-prober.sh`). System z wpisami w `/boot/loader/entries` (Fedora) nie dostaje na btrfs wpisu ani z blokadą, ani bez. W gotowym systemie blokady nie ma: przed `grub-mkconfig` inne systemy muszą być wyłączone bez hibernacji.
+- **Start nowego systemu nie szuka cudzej uśpionej sesji:** bez `resume=` moduł `resume` z dracuta (jest w obrazie, także hostonly) bierze ją z dowolnej partycji wymiany na dowolnym dysku, a jądro kasuje tę, której nie umie użyć (zmierzone 31.12.2026, dracut 112, jądro 6.18). `_configure_grub` pisze `resume=PARTUUID=` z własną partycją wymiany albo `noresume`. Samo `noresume` zawsze zabrałoby Gentoo jego własną hibernację. Nośnik Gentoo robi to samo i na to instalator nie ma wpływu, dlatego ostrzega README.
 - **„Nic nie znaleziono” znaczy, że naprawdę niczego nie ma.** Systemu szuka się w każdym subwoluminie btrfs (`_os_releases`), nie według listy nazw. Czego nie da się przeczytać, jest w `UNREADABLE_PARTITIONS` i wymaga `ERASE`, jak LUKS.
 - **Testy zaślepiają polecenia** (`lsblk`, `mount`, `findmnt`, `blkid`), nie funkcje instalatora, i w kodzie nie ma gałęzi „tylko dla testów”: osobna droga ukrywała błędy samego montowania.
 
@@ -293,6 +294,7 @@ bash tests/test_surface.sh       # Surface detection, config vars, kernel types,
 bash tests/test_peripherals.sh   # Peripheral detection, config vars, inference (38 assertions)
 bash tests/test_umpc.sh          # UMPC detection (GPD/Chuwi) + GRUB cmdline (36 assertions)
 bash tests/test_openrc.sh        # TRIM co tydzień i notatka o czytniku linii papilarnych na OpenRC (9 assertions)
+bash tests/test_hibernation.sh   # Gdzie start szuka uśpionej sesji: własna partycja wymiany albo nigdzie (9 assertions)
 bash tests/test_zram_openrc.sh   # Co usługa zram-init robi z naszą konfiguracją (6 assertions)
 bash tests/test_timezone.sh      # Wybrana strefa czasowa na /etc/localtime ze stage3, systemd i OpenRC (12 assertions)
 bash tests/test_openrc_clock.sh  # Zegar na OpenRC: chrony bez swclock (3 assertions)
