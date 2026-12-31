@@ -78,38 +78,55 @@ source "${DATA_DIR}/use_flags_desktop.sh"
 # --- One instance at a time ---
 # Two installers share the log, the config, the checkpoints and the mount point (gentoo#28)
 _LOCK_HELD=0
-_LOCK_REFUSED=0
 if [[ ${EUID} -eq 0 ]]; then
     : "${LOCK_FILE:=/run/gentoo-installer.pid}"
 else
     : "${LOCK_FILE:=${TMPDIR:-/tmp}/gentoo-installer-${UID}.pid}"
 fi
+# Until main knows that there is no other one, the log may be that of the other one
+_LOG_FILE="${LOG_FILE}"
+LOG_FILE=/dev/null
 
 # take_lock — Stop here when another installer is at work
 take_lock() {
-    local other="" cmdline=""
-    if ( set -o noclobber; echo "$$" > "${LOCK_FILE}" ) 2>/dev/null; then
-        _LOCK_HELD=1
-        return 0
+    local other="" file fd=""
+    local -a words=()
+    if { : >> "${LOCK_FILE}"; } 2>/dev/null; then
+        # Of two started in the same moment, the second has to read the number of the first
+        exec {fd}>>"${LOCK_FILE}"
+        flock "${fd}" 2>/dev/null || true
+        read -r other < "${LOCK_FILE}" || true
+    else
+        echo "Cannot write ${LOCK_FILE}: a second installer would not be noticed." >&2
     fi
-    read -r other 2>/dev/null < "${LOCK_FILE}" || true
+    # A number left by one that was killed stops nobody
     if [[ "${other}" =~ ^[0-9]+$ && "${other}" != "$$" ]]; then
-        cmdline=$(tr '\0' ' ' 2>/dev/null < "/proc/${other}/cmdline") || cmdline=""
+        mapfile -d '' -t words 2>/dev/null < "/proc/${other}/cmdline" || true
     fi
-    if [[ "${cmdline}" == *install.sh* ]]; then
-        # Not eerror: the log belongs to the other one
+    if [[ "${words[*]}" == *install.sh* ]]; then
         echo "The installer is already running (process ${other}). Nothing was changed. Go back to its window, or end it there with Ctrl-C." >&2
-        _LOCK_REFUSED=1
         exit 1
     fi
-    # Left by one that was killed
-    rm -f "${LOCK_FILE}"
-    echo "$$" > "${LOCK_FILE}"
-    _LOCK_HELD=1
+    # kill -9 ends only the outer process: what it had started in the chroot works on
+    for file in /proc/[0-9]*/cmdline; do
+        words=()
+        mapfile -d '' -t words 2>/dev/null < "${file}" || true
+        if [[ "${words[*]}" == *"${CHROOT_INSTALLER_DIR}/install.sh __chroot_phase"* ]]; then
+            file="${file#/proc/}"
+            echo "The last installer was killed, but it is still at work in the chroot (process ${file%/cmdline}). Nothing was changed. Wait until that ends, or restart the computer, and run --resume." >&2
+            exit 1
+        fi
+    done
+    if [[ -n "${fd}" ]]; then
+        echo "$$" > "${LOCK_FILE}"
+        _LOCK_HELD=1
+        exec {fd}>&-
+    fi
 }
 
 release_lock() {
-    if [[ ${_LOCK_HELD} -eq 1 ]]; then rm -f "${LOCK_FILE}"; _LOCK_HELD=0; fi
+    # Emptied, not removed: somebody may be waiting for this very file
+    if [[ ${_LOCK_HELD} -eq 1 ]]; then : > "${LOCK_FILE}" || true; _LOCK_HELD=0; fi
 }
 
 # --- Cleanup trap ---
@@ -131,9 +148,9 @@ cleanup() {
     if [[ -n "${_DRY_DIR:-}" ]]; then rm -rf "${_DRY_DIR}"; fi
     if [[ -n "${_RESUME_DIR:-}" ]]; then rm -rf "${_RESUME_DIR}"; fi
     release_lock
-    if [[ ${rc} -ne 0 && ${_LOCK_REFUSED} -eq 0 ]]; then
+    if [[ ${rc} -ne 0 ]]; then
         eerror "Installer exited with code ${rc}"
-        eerror "Log file: ${LOG_FILE}"
+        if [[ "${LOG_FILE}" != /dev/null ]]; then eerror "Log file: ${LOG_FILE}"; fi
     fi
     return ${rc}
 }
@@ -689,6 +706,11 @@ _adopt_found_installation() {
 
 # --- Entry point ---
 main() {
+    # A dry run may go on next to a real installation: it has files of its own. Only
+    # --configure writes the usual config in either case.
+    if [[ "${MODE}" != "chroot" ]] && [[ "${DRY_RUN}" != "1" || "${MODE}" == "configure" ]]; then take_lock; fi
+    LOG_FILE="${_LOG_FILE}"
+
     # Chroot-phase log MUST survive a reboot: /var/log is the @var-log
     # subvolume (durable) while /tmp is tmpfs (wiped on reboot). Without this a
     # failed/interrupted install left NO log after --resume + reboot, making a
@@ -708,10 +730,6 @@ main() {
         export CHECKPOINT_DIR
     fi
 
-    # A dry run may go on next to a real installation: it has files of its own. Only
-    # --configure writes the usual config in either case.
-    if [[ "${MODE}" != "chroot" ]] && [[ "${DRY_RUN}" != "1" || "${MODE}" == "configure" ]]; then take_lock; fi
-
     # A dry run must not touch the checkpoints, the config, the log or the mount point
     # of a real installation, not even of one that was interrupted.
     if [[ "${DRY_RUN}" == "1" && "${MODE}" != "chroot" ]]; then
@@ -719,7 +737,8 @@ main() {
         MOUNTPOINT="${_DRY_DIR}/target"
         CHECKPOINT_DIR="${_DRY_DIR}/checkpoints"
         SKIPPED_LOG="${_DRY_DIR}/skipped.log"
-        LOG_FILE="${LOG_FILE%.log}-dry-run.log"    # stays, there may be something to read in it
+        # Stays, there may be something to read in it
+        if [[ "${LOG_FILE}" != /dev/null ]]; then LOG_FILE="${LOG_FILE%.log}-dry-run.log"; fi
         # --install reads its config, --configure is run to get one
         if [[ "${MODE}" == "full" || "${MODE}" == "resume" ]]; then CONFIG_FILE="${_DRY_DIR}/config"; fi
     elif [[ "${MODE}" == "resume" ]]; then
