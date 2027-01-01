@@ -211,6 +211,36 @@ assert_eq "nothing left over from writing it" "gentoo-installer.conf" "$(command
 assert_eq "interrupted while saving: the previous file is whole" "0 1" \
     "$(grep -c "HOSTNAME='changed'" "${T}/keep.conf" || true) $(grep -c '^# Version' "${T}/keep.conf")"
 
+echo "=== Hooks before the chroot (gentoo#15) ==="
+# They stood in a function nobody called: a hook that saves the partition table was never run,
+# and the disk was partitioned
+mkdir -p "${T}/hooks"
+for _h in {before,after}_{install,preflight,disks,stage3_download,stage3_extract,portage_preconfig,chroot}; do
+    printf '#!/bin/sh\necho "%s" >> "%s/trace"\n' "${_h}" "${T}" > "${T}/hooks/${_h}.sh"; chmod +x "${T}/hooks/${_h}.sh"
+done
+_H="HOOKS_DIR=${T}/hooks"
+assert_eq "each one in its place" \
+    "before_install before_preflight after_preflight before_disks FORMAT mount after_disks before_stage3_download stage3 after_stage3_download before_stage3_extract after_stage3_extract before_portage_preconfig after_portage_preconfig before_chroot chroot after_chroot after_install" \
+    "$(_go full "" "" root yes "${_H}")"
+# What such a hook prepares a disk for does not happen: the installation is on it
+assert_contains "--resume partitions nothing: no before_disks, and after_disks was still to come" \
+    "after_preflight mount after_disks before_stage3_download" "$(_go resume users "${R}" root yes "${_H}")"
+assert_eq "a finished phase: its hooks have run already" "0" "$(_go resume disks "${R}" root yes "${_H}" | grep -c '_disks' || true)"
+assert_eq "a dry run runs none" "0" "$(_go full "" "" root yes "${_H}" DRY_RUN=1 | grep -c 'before_\|after_' || true)"
+assert_eq "…it says which" "1" "$(grep -c 'Would run hook: before_disks' "${T}/err" "${LOG_FILE}" | cut -d: -f2 | sort -rn | head -1)"
+printf '#!/bin/sh\nexit 3\n' > "${T}/hooks/before_install.sh"
+assert_contains "one that fails does not stop the installation" "FORMAT mount" "$(_go full "" "" root yes "${_H}")"
+# In a config file there is no "export", and a hook is a program of its own
+printf '#!/bin/sh\necho "at ${MOUNTPOINT:-none} ${TARGET_DISK:-none} ${ROOT_PASSWORD_HASH:-no-hash}" >> "%s/trace"\n' "${T}" > "${T}/hooks/before_disks.sh"
+assert_contains "it knows the settings and where the new system is, and no password hash" "at ${MOUNTPOINT} /dev/x no-hash" \
+    "$(export -n MOUNTPOINT TARGET_DISK; export ROOT_PASSWORD_HASH='$6$secret'; _go full "" "" root yes "${_H}")"
+assert_eq "…in the chroot that is /" "at /" "$( : > "${T}/trace"; ( HOOKS_DIR="${T}/hooks" _IN_CHROOT=1; maybe_exec before_disks ) >/dev/null 2>&1; cut -d' ' -f1,2 "${T}/trace" )"
+# --install once more after a finished installation: the disk is still that of a whole system
+printf '#!/bin/sh\necho WIPED >> "%s/trace"\n' "${T}" > "${T}/hooks/before_disks.sh"
+assert_eq "not before somebody has typed ERASE" "0" "$(HAS="disks finalize" _go install "" "" root yes "${_H}" | grep -c WIPED || true)"
+assert_eq "…typed: it runs, once" "1" "$(HAS="disks finalize" _go install "" "" root yes TYPED=ERASE "${_H}" | grep -o WIPED | wc -l)"
+assert_eq "nothing in the installer stands where nobody calls it" "0" "$(grep -c 'run_pre_chroot' "${SCRIPT_DIR}"/{install.sh,CLAUDE.md,tui/progress.sh} | awk -F: '{ n += $2 } END { print n }')"
+
 echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"
