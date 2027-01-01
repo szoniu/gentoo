@@ -233,8 +233,10 @@ swap_setup_file() {
         try "Formatting swap file" mkswap "${swap_file}"
     fi
 
-    # Add to fstab
-    echo "${swap_file}    none    swap    sw    0 0" >> /etc/fstab
+    # Add to fstab, once: after an interruption this phase runs again
+    if ! grep -q "^${swap_file}[[:space:]]" /etc/fstab; then
+        echo "${swap_file}    none    swap    sw    0 0" >> /etc/fstab
+    fi
 
     einfo "Swap file created: ${swap_file} (${size_mib} MiB)"
 }
