@@ -282,7 +282,7 @@ bash tests/test_build_memory.sh  # Liczba zadań i plik wymiany na czas budowani
 bash tests/test_checkpoint.sh    # Checkpoint validate + migrate (26 assertions)
 bash tests/test_resume.sh        # Wznowienie: skan, cudze i ukończone systemy, nazwy partycji po zmianie dysków (135 assertions)
 bash tests/test_progress.sh      # Kiedy dysk wolno partycjonować, a kiedy nigdy (75 assertions)
-bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku, sprawdzenie pliku przy --install (76 assertions)
+bash tests/test_resume_flow.sh   # --resume od wiersza poleceń po kreator, dane wznowienia na dysku, sprawdzenie pliku przy --install (78 assertions)
 bash tests/test_second_run.sh    # Drugi instalator obok trwającego: odmowa, --help i --dry-run bez skutków, blokada po kill -9 (57 assertions)
 bash tests/test_untouched.sh     # Zaglądanie na cudze partycje niczego nie zapisuje (117 assertions)
 bash tests/test_void47.sh        # Z listy void#47: etykieta dysku, utrata terminala, sieć bez pinga, błąd zapisu ESP, root zamontowany wcześniej (19 assertions)
