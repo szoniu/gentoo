@@ -424,6 +424,8 @@ screen_progress() {
         echo "" >/dev/tty
     fi
 
+    maybe_exec 'before_install'
+
     for entry in "${INSTALL_PHASES[@]}"; do
         local phase_name phase_desc
         IFS='|' read -r phase_name phase_desc <<< "${entry}"
@@ -437,11 +439,6 @@ screen_progress() {
                 mount_filesystems
                 checkpoint_migrate_to_target
                 _save_config_to_target
-            fi
-
-            # Re-setup chroot if skipped (pseudo-FS mounts needed for later phases)
-            if [[ "${phase_name}" == "chroot_setup" ]]; then
-                chroot_setup
             fi
 
             continue
@@ -461,6 +458,9 @@ screen_progress() {
         fi
     done
 
+    # The new system is still mounted
+    maybe_exec 'after_install'
+
     unset LIVE_OUTPUT
 
     return "${TUI_NEXT}"
@@ -469,6 +469,7 @@ screen_progress() {
 # _execute_chroot_phase — Run chroot installation (live preview handles the header)
 _execute_chroot_phase() {
     einfo "=== Phase: Chroot installation ==="
+    maybe_exec 'before_chroot'
 
     # Ensure ESP is mounted (stage3 cleanup may have unmounted it)
     if [[ -n "${ESP_PARTITION:-}" ]]; then
@@ -487,8 +488,7 @@ _execute_chroot_phase() {
     # configured swap (zram/swapfile) only activates on the booted system,
     # so the chroot build runs with whatever the live env has — on a 12 GiB
     # GPD Pocket 4 that meant 0 swap and OOM-killed cc1plus. Kernel-level,
-    # so it covers the chrooted compiles too. (CLI run_pre_chroot already
-    # does this; the TUI path was missing it.)
+    # so it covers the chrooted compiles too.
     ensure_build_swap
 
     chroot_setup
@@ -497,6 +497,7 @@ _execute_chroot_phase() {
 
     cleanup_build_swap
 
+    maybe_exec 'after_chroot'
     checkpoint_set "chroot"
 }
 
@@ -506,6 +507,8 @@ _execute_phase() {
     local phase_desc="$2"
 
     einfo "=== Phase: ${phase_desc} ==="
+
+    if [[ "${phase_name}" != "disks" ]]; then maybe_exec "before_${phase_name}"; fi   # that one below
 
     case "${phase_name}" in
         preflight)
@@ -521,6 +524,9 @@ _execute_phase() {
                 # After preflight: only now are all the tools for looking there
                 _refuse_used_root
                 _confirm_over_finished
+                # Not before somebody has agreed to losing what is on the disk, and never on one that is
+                # kept: what a hook does to get a disk ready would be done to the installation on it
+                maybe_exec 'before_disks'
                 disk_execute_plan
             fi
             mount_filesystems
@@ -543,6 +549,8 @@ _execute_phase() {
             copy_installer_to_chroot
             ;;
     esac
+
+    maybe_exec "after_${phase_name}"
 
     checkpoint_set "${phase_name}"
 }
