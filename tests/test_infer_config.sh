@@ -425,6 +425,11 @@ unset SWAP_TYPE
 mkdir -p "${CHECKPOINT_DIR}"; touch "${CHECKPOINT_DIR}/swap_setup"
 infer_config_from_partition "/dev/sda2" "ext4" || true
 assert_eq "SWAP_TYPE none (no swap after the swap phase)" "none" "${SWAP_TYPE:-}"
+# The swap phase adds the file to fstab, and there it was taken for a partition of that name
+assert_eq "a swap file in fstab: a file, no partition" "file []" "$(
+    clear_config_vars; echo "/swapfile    none    swap    sw    0 0" >> "${local_root}/etc/fstab"
+    infer_config_from_partition "/dev/sda2" "ext4" >/dev/null 2>&1 || true; echo "${SWAP_TYPE:-} [${SWAP_PARTITION:-}]")"
+sed -i '/swapfile/d' "${local_root}/etc/fstab"
 rm -rf "${CHECKPOINT_DIR}"
 
 
