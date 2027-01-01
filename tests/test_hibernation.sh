@@ -64,9 +64,11 @@ for swap in zram file none; do
     assert_eq "swap '${swap}': nothing is said" "" "$(_start "${swap}" "" systemd)"
 done
 assert_eq "a swap partition: nothing either, so removing it later makes no start wait" "" "$(_start partition /dev/zz3 systemd)"
-assert_eq "surface-kernel has the same initramfs" "" "$(_start file "" systemd surface-kernel)"
-assert_eq "genkernel has another one: only our partition" "resume=PARTUUID=cccc-03" "$(_start partition /dev/zz3 systemd genkernel)"
-assert_eq "…or nowhere" "noresume" "$(_start file "" systemd surface-genkernel)"
+# All but dist-kernel are built by genkernel, and its initramfs has no systemd to read the variable
+for kernel in genkernel surface-kernel surface-genkernel; do
+    assert_eq "${kernel}: only our partition" "resume=PARTUUID=cccc-03" "$(_start partition /dev/zz3 systemd "${kernel}")"
+    assert_eq "…or nowhere" "noresume" "$(_start file "" systemd "${kernel}")"
+done
 
 echo "=== Test: The btrfs safety net keeps it ==="
 _start partition /dev/zz3 > /dev/null

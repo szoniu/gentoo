@@ -170,9 +170,10 @@ _configure_grub() {
     #
     # Not with systemd in the initramfs. It keeps the place of its own session in a UEFI
     # variable, also in a swap file, and leaves others alone. noresume would only take its
-    # hibernation away. genkernel has no systemd in there.
+    # hibernation away. Only dist-kernel has it: the others, surface-kernel too, are built by
+    # genkernel, and there is no systemd in its initramfs.
     local extra_params="noresume" swap_partuuid=""
-    if [[ "${INIT_SYSTEM:-systemd}" == "systemd" && "${KERNEL_TYPE:-dist-kernel}" != *genkernel ]]; then
+    if [[ "${INIT_SYSTEM:-systemd}" == "systemd" && "${KERNEL_TYPE:-dist-kernel}" == "dist-kernel" ]]; then
         extra_params=""
     elif [[ "${SWAP_TYPE:-}" == "partition" && -n "${SWAP_PARTITION:-}" ]]; then
         swap_partuuid=$(get_partuuid "${SWAP_PARTITION}") || swap_partuuid=""

@@ -344,7 +344,7 @@ Wystarczy wybrać "Dual-boot" w ekranie partycjonowania. Opcja pojawia się auto
 
 Zainstalowane Gentoo nie rusza sesji innego systemu. Własna hibernacja zależy od systemu startowego:
 
-- **systemd:** działa z partycją i z plikiem wymiany, instalator niczego nie musi ustawiać. Nie dopisuj `noresume`, bo ją wyłącza. Wyjątek: jądro przez genkernel, wtedy jak niżej.
+- **systemd:** działa z partycją i z plikiem wymiany, instalator niczego nie musi ustawiać. Nie dopisuj `noresume`, bo ją wyłącza. Wyjątek: jądro inne niż `dist-kernel` (genkernel, jądra Surface), wtedy jak niżej.
 - **OpenRC:** działa z partycją wymiany (`resume=PARTUUID=...` w linii jądra). Z plikiem wymiany, zram albo bez wymiany stoi tam `noresume` i pulpit hibernacji nie proponuje.
 
 Kto na OpenRC później doda partycję wymiany i chce na nią hibernować, zmienia `noresume` na `resume=PARTUUID=...` w `GRUB_CMDLINE_LINUX` (`/etc/default/grub`) i uruchamia `grub-mkconfig -o /boot/grub/grub.cfg`. Kto ją usunie, zmienia to samo w drugą stronę: inaczej każdy start czeka na nią ponad 2 minuty. Partycja wymiany dzielona z innym systemem nie jest chroniona. Po aktualizacji jądra najpierw uruchom komputer ponownie: nowe jądro nie wczyta sesji zapisanej przez stare.
