@@ -290,102 +290,6 @@ run_configuration_wizard() {
     einfo "Configuration complete. Saved to ${CONFIG_FILE}"
 }
 
-# run_pre_chroot — Execute pre-chroot installation phases
-run_pre_chroot() {
-    einfo "=== Pre-chroot installation ==="
-
-    maybe_exec 'before_install'
-
-    # Phase 1: Preflight
-    if ! checkpoint_reached "preflight"; then
-        einfo "--- Phase: Preflight checks ---"
-        maybe_exec 'before_preflight'
-        preflight_checks
-        maybe_exec 'after_preflight'
-        checkpoint_set "preflight"
-    else
-        einfo "Skipping preflight (checkpoint reached)"
-    fi
-
-    # Phase 2: Disk operations
-    if ! checkpoint_reached "disks"; then
-        if [[ "${MODE}" == "resume" ]]; then
-            # A missing 'disks' checkpoint does NOT mean an empty disk
-            ewarn "Resuming: keeping the partitions of ${TARGET_DISK:-?}, only mounting them"
-            mount_filesystems
-            checkpoint_migrate_to_target
-            checkpoint_set "disks"
-        else
-            einfo "--- Phase: Disk operations ---"
-            maybe_exec 'before_disks'
-            disk_execute_plan
-            mount_filesystems
-            checkpoint_migrate_to_target
-            maybe_exec 'after_disks'
-            checkpoint_set "disks"
-        fi
-    else
-        einfo "Skipping disks (checkpoint reached)"
-        mount_filesystems
-        checkpoint_migrate_to_target
-    fi
-
-    # Phase 3: Stage3 (granular checkpoints matching tui/progress.sh)
-    if ! checkpoint_reached "stage3_download"; then
-        einfo "--- Phase: Stage3 download ---"
-        maybe_exec 'before_stage3'
-        stage3_download
-        checkpoint_set "stage3_download"
-    else
-        einfo "Skipping stage3 download (checkpoint reached)"
-    fi
-
-    if ! checkpoint_reached "stage3_verify"; then
-        einfo "--- Phase: Stage3 verification ---"
-        stage3_verify
-        checkpoint_set "stage3_verify"
-    else
-        einfo "Skipping stage3 verify (checkpoint reached)"
-    fi
-
-    if ! checkpoint_reached "stage3_extract"; then
-        einfo "--- Phase: Stage3 extraction ---"
-        stage3_extract
-        maybe_exec 'after_stage3'
-        checkpoint_set "stage3_extract"
-    else
-        einfo "Skipping stage3 extract (checkpoint reached)"
-    fi
-
-    # Phase 4: Portage preconfig
-    if ! checkpoint_reached "portage_preconfig"; then
-        einfo "--- Phase: Portage pre-configuration ---"
-        maybe_exec 'before_portage_preconfig'
-        generate_make_conf
-        copy_dns_info
-        copy_installer_to_chroot
-        maybe_exec 'after_portage_preconfig'
-        checkpoint_set "portage_preconfig"
-    else
-        einfo "Skipping portage preconfig (checkpoint reached)"
-    fi
-
-    # Ensure enough swap for heavy compilation (SpiderMonkey, Rust, etc.)
-    ensure_build_swap
-
-    # Enter chroot and run chroot phase
-    einfo "=== Entering chroot ==="
-    chroot_setup
-    run_chroot_phase
-    chroot_teardown
-    einfo "=== Chroot phase complete ==="
-
-    # Remove temporary build swap
-    cleanup_build_swap
-
-    maybe_exec 'after_install'
-}
-
 # run_chroot_phase — Execute inside chroot (re-invoked by install.sh __chroot_phase)
 run_chroot_phase() {
     if [[ "${_IN_CHROOT:-0}" == "1" ]]; then
@@ -681,7 +585,7 @@ run_post_install() {
 preflight_checks() {
     einfo "Running preflight checks..."
 
-    check_dependencies
+    check_dependencies || die "This live medium lacks programs the installation needs. Nothing was changed. Install them and start again."
 
     if [[ "${DRY_RUN}" != "1" ]]; then
         is_root || die "Must run as root"
@@ -852,6 +756,10 @@ main() {
                         run_post_install
                     else
                         # Partial inference — pre-filled wizard
+                        # Nobody is there to fill in the wizard
+                        if [[ "${NON_INTERACTIVE:-0}" == "1" ]]; then
+                            die "Found an interrupted installation on ${RESUME_FOUND_PARTITION}, but not all of its settings, and --non-interactive leaves nobody to ask. ${RESUME_CHANGED:-Nothing was changed.} Run ./install.sh --resume without it."
+                        fi
                         dialog_msgbox "Resume: Partial Recovery" \
                             "Found checkpoints on ${RESUME_FOUND_PARTITION} but could not fully infer configuration.\n\nSome fields have been pre-filled from the installed system.\nPlease complete the wizard. Completed phases will be skipped automatically.${not_looked_into}" || true
 

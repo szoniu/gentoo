@@ -477,7 +477,11 @@ chmod +x hooks/before_install.sh
 # Edytuj hook...
 ```
 
-Dostępne hooki: `before_install`, `after_install`, `before_disks`, `after_disks`, `before_kernel`, `after_kernel`, itd.
+Dostępne hooki: `before_install` i `after_install` (cała instalacja, przy każdym uruchomieniu, także z `--resume`), a dla każdej fazy `before_<faza>` i `after_<faza>`.
+Fazy przed chrootem: `preflight`, `disks`, `stage3_download`, `stage3_verify`, `stage3_extract`, `portage_preconfig`, `chroot`. W chroocie między innymi
+`portage_sync`, `world_update`, `users`, `kernel`, `bootloader`, `desktop`, `extras`, `finalize`.
+
+`before_disks` nie rusza przy `--resume`: dysk ma już instalację. Przy `--dry-run` żaden hook nie jest uruchamiany, tylko wymieniony. Błąd hooka nie zatrzymuje instalacji. Dysk przygotowuj w `before_disks`, nie w `before_install`: tylko ten pierwszy czeka, aż padnie zgoda na skasowanie dysku. Hook zna ustawienia instalacji i `MOUNTPOINT` (w chroocie to `/`), hashy haseł nie dostaje.
 
 ## Opcje CLI
 
@@ -574,7 +578,7 @@ Tak, ale upewnij się że VM jest w trybie UEFI. W VirtualBox: Settings → Syst
 Installer obsługuje Secure Boot przez MOK (Machine Owner Key) signing. W ekranie 12 wizarda możesz włączyć generowanie kluczy MOK, automatyczne podpisywanie kerneli i konfigurację shim. Po pierwszym restarcie MokManager poprosi o zatwierdzenie klucza (hasło: `gentoo`). Alternatywnie możesz wyłączyć Secure Boot w BIOS.
 
 **P: Mogę użyć innego live ISO niż Gentoo?**
-Tak, dowolne live ISO z Linuxem zadziała, pod warunkiem że ma `bash`, `git`, `sfdisk`, `wget`, `gpg`. Installer ma zaszyty `gum` jako backend TUI, więc `dialog`/`whiptail` nie jest wymagany. Ubuntu/Fedora live zazwyczaj mają wszystko albo można doinstalować.
+Tak, dowolne live ISO z Linuxem zadziała, pod warunkiem że ma `bash`, `git`, `sfdisk`, `gpg` i `wget` albo `curl`. Do btrfs albo XFS potrzebuje też `mkfs.btrfs` i `btrfs` albo `mkfs.xfs`; czego nie ma, tego kreator nie proponuje. Installer ma zaszyty `gum` jako backend TUI, więc `dialog`/`whiptail` nie jest wymagany. Ubuntu/Fedora live zazwyczaj mają wszystko albo można doinstalować.
 
 **P: Co jeśli `gum` nie działa?**
 Installer automatycznie użyje `dialog` lub `whiptail` jako fallback. Możesz też wymusić fallback: `GUM_BACKEND=0 ./install.sh`. Na większości live ISO `dialog` jest dostępny domyślnie, a jeśli nie: `apt install dialog` (Debian/Ubuntu), `pacman -S dialog` (Arch), `dnf install dialog` (Fedora).

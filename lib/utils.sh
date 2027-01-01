@@ -244,6 +244,14 @@ countdown() {
     printf "\r%s\n" "$(printf '%-60s' '')" >&2
 }
 
+# filesystem_tools_missing <ext4|btrfs|xfs> — What the installer needs for it and this medium lacks
+filesystem_tools_missing() {
+    local tool
+    local -a tools=("mkfs.$1")
+    if [[ "$1" == "btrfs" ]]; then tools+=(btrfs); fi     # makes the subvolumes
+    for tool in "${tools[@]}"; do command -v "${tool}" &>/dev/null || echo "${tool}"; done
+}
+
 # check_dependencies — Verify required tools are available
 check_dependencies() {
     local -a missing=()
@@ -251,14 +259,12 @@ check_dependencies() {
 
     local -a required_deps=(
         bash
-        mkfs.ext4
         mkfs.vfat
         sfdisk
         mount
         umount
         blkid
         lsblk
-        wget
         tar
         gpg
         sha512sum
@@ -271,9 +277,16 @@ check_dependencies() {
         fi
     done
 
-    # dialog or whiptail
-    if ! command -v dialog &>/dev/null && ! command -v whiptail &>/dev/null; then
-        missing+=("dialog|whiptail")
+    if ! command -v wget &>/dev/null && ! command -v curl &>/dev/null; then missing+=("wget or curl"); fi
+
+    # Found out after sfdisk, it was too late: the disk was empty and nothing could format it.
+    # Under --resume nothing is formatted, and with the manual scheme only the subvolumes are made.
+    local fs="${FILESYSTEM:-ext4}"
+    if [[ "${_KEEP_DISK:-0}" != "1" ]] && ! checkpoint_reached "disks"; then
+        while IFS= read -r dep; do
+            if [[ "${PARTITION_SCHEME:-}" == "manual" && "${dep}" == mkfs.* ]]; then continue; fi
+            missing+=("${dep} (${fs/xfs/XFS} was chosen)")
+        done < <(filesystem_tools_missing "${fs}")
     fi
 
     if [[ ${#missing[@]} -gt 0 ]]; then
@@ -343,10 +356,16 @@ ensure_dns() {
         ewarn "Cannot write ${RESOLV_CONF:-/etc/resolv.conf}"
 }
 
-# has_network — ping first, then HTTPS: many networks drop ICMP, and virtual machines too
+# has_network — Check basic network connectivity
+#
+# Ping is dropped in many networks. So port 443 of the server the installation needs: without
+# curl, which a live medium may not have, and without TLS, which fails when the clock is wrong.
+# The clock is set after this.
 has_network() {
     ping -c 1 -W 3 gentoo.org &>/dev/null && return 0
     ping -c 1 -W 3 google.com &>/dev/null && return 0
+    timeout 8 bash -c 'exec 3<>/dev/tcp/distfiles.gentoo.org/443' &>/dev/null && return 0
+    # Through a proxy only what downloads gets out, and that has settings of its own for it
     if command -v curl &>/dev/null; then
         curl -fsSL --max-time 5 -o /dev/null https://distfiles.gentoo.org/ &>/dev/null
     else
@@ -496,6 +515,19 @@ _device_in_use() {
     compgen -G "${sys}/fs/btrfs/*/devices/${name}" >/dev/null || compgen -G "${sys}/class/block/${name}/holders/*" >/dev/null
 }
 
+# _sync_esp <directory> <phase> — To the disk with what the phase has written to the ESP
+#
+# Stops when the device refuses: the boot loader may be incomplete. Going on ended with a system
+# that does not start and with the checkpoint `finalize`, after which --resume does nothing.
+# "I/O error" is what musl calls it. A sync that knows no -f is no error.
+_sync_esp() {
+    local why
+    if why=$(LC_ALL=C sync -f "$1" 2>&1); then return 0; fi
+    sync
+    if [[ "${why}" != *"nput/output error"* && "${why}" != *"I/O error"* && "${why}" != *"o space left"* && "${why}" != *"ead-only file system"* ]]; then return 0; fi
+    die "The EFI partition could not be written in the phase \"$2\" (${why##*: }), so the boot loader on it may be incomplete. What is installed so far is kept. Check the disk, then run ./install.sh --resume: it repeats this phase."
+}
+
 # checkpoint_set — Mark a phase as completed
 checkpoint_set() {
     local name="$1"
@@ -508,7 +540,10 @@ checkpoint_set() {
         sync -f "${CHECKPOINT_DIR}" 2>/dev/null || sync
         local esp
         for esp in "${MOUNTPOINT}/efi" /efi; do
-            if [[ -d "${esp}" ]]; then sync -f "${esp}" 2>/dev/null || true; fi
+            [[ -d "${esp}" ]] || continue
+            # /efi outside the chroot is that of the system the installer was started from
+            if [[ "${esp}" == /efi && "${_IN_CHROOT:-0}" != "1" ]]; then sync -f "${esp}" 2>/dev/null || true; continue; fi
+            _sync_esp "${esp}" "${name}"
         done
     fi
     # Optional metadata is stored as the checkpoint file's content so a later
