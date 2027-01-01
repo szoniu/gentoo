@@ -165,9 +165,17 @@ _configure_grub() {
     # Hibernation: without resume= dracut takes a saved session from any swap partition on
     # any disk, and the kernel erases one it cannot use. One start of Gentoo then lost the
     # session of a system hibernated on another disk. So: our own swap partition, or none
-    # at all. By PARTUUID, which stays when the partition is formatted again.
+    # at all. By PARTUUID, which stays when the partition is formatted again. elogind reads
+    # noresume as well, and does not offer what would not come back.
+    #
+    # Not with systemd in the initramfs. It keeps the place of its own session in a UEFI
+    # variable, also in a swap file, and leaves others alone. noresume would only take its
+    # hibernation away. Only dist-kernel has it: the others, surface-kernel too, are built by
+    # genkernel, and there is no systemd in its initramfs.
     local extra_params="noresume" swap_partuuid=""
-    if [[ "${SWAP_TYPE:-}" == "partition" && -n "${SWAP_PARTITION:-}" ]]; then
+    if [[ "${INIT_SYSTEM:-systemd}" == "systemd" && "${KERNEL_TYPE:-dist-kernel}" == "dist-kernel" ]]; then
+        extra_params=""
+    elif [[ "${SWAP_TYPE:-}" == "partition" && -n "${SWAP_PARTITION:-}" ]]; then
         swap_partuuid=$(get_partuuid "${SWAP_PARTITION}") || swap_partuuid=""
         if [[ -n "${swap_partuuid}" ]]; then extra_params="resume=PARTUUID=${swap_partuuid}"; fi
     fi
@@ -204,6 +212,7 @@ GRUB_DISTRIBUTOR="Gentoo"
 GRUB_CMDLINE_LINUX_DEFAULT="${default_params}"
 # noresume, or resume= with the swap partition of this system. Without either of them a
 # start loses the session that another system has saved by hibernation, on any disk.
+# With systemd neither is needed, and noresume switches hibernation off.
 GRUB_CMDLINE_LINUX="${extra_params}"
 
 # Console settings

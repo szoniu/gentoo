@@ -33,12 +33,13 @@ blkid() {
     esac
 }
 
-# _start <SWAP_TYPE> <SWAP_PARTITION> — What the kernel gets, read the way grub-mkconfig does
+# _start <SWAP_TYPE> <SWAP_PARTITION> [INIT_SYSTEM] [KERNEL_TYPE] — What the kernel gets, read the way grub-mkconfig does
 _start() {
     (
         eval "$(declare -f _configure_grub | sed "s|/etc/default/grub|${T}/grub|g")"
         rm -f "${T}/grub"    # not the answer of the call before
         ROOT_PARTITION=/dev/zz2 SWAP_TYPE="$1" SWAP_PARTITION="$2"
+        INIT_SYSTEM="${3:-openrc}" KERNEL_TYPE="${4:-dist-kernel}"
         _configure_grub > /dev/null 2>&1
         unset GRUB_CMDLINE_LINUX
         # shellcheck source=/dev/null
@@ -55,6 +56,19 @@ assert_eq "a swap partition of our own: only there" "resume=PARTUUID=cccc-03" "$
 assert_eq "a swap partition without a PARTUUID: nowhere" "noresume" "$(_start partition /dev/zz9)"
 assert_eq "a swap partition nobody knows: nowhere" "noresume" "$(_start partition "")"
 assert_eq "a partition left from an earlier choice, zram now: nowhere" "noresume" "$(_start zram /dev/zz3)"
+
+echo "=== Test: systemd in the initramfs finds its own session, and leaves others alone ==="
+# It keeps the place in a UEFI variable. noresume switches that off: hibernation to a swap file
+# worked without it and was refused with it, and a foreign session stayed either way (2026-12-31)
+for swap in zram file none; do
+    assert_eq "swap '${swap}': nothing is said" "" "$(_start "${swap}" "" systemd)"
+done
+assert_eq "a swap partition: nothing either, so removing it later makes no start wait" "" "$(_start partition /dev/zz3 systemd)"
+# All but dist-kernel are built by genkernel, and its initramfs has no systemd to read the variable
+for kernel in genkernel surface-kernel surface-genkernel; do
+    assert_eq "${kernel}: only our partition" "resume=PARTUUID=cccc-03" "$(_start partition /dev/zz3 systemd "${kernel}")"
+    assert_eq "…or nowhere" "noresume" "$(_start file "" systemd "${kernel}")"
+done
 
 echo "=== Test: The btrfs safety net keeps it ==="
 _start partition /dev/zz3 > /dev/null
