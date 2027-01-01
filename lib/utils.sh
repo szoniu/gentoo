@@ -356,10 +356,16 @@ ensure_dns() {
         ewarn "Cannot write ${RESOLV_CONF:-/etc/resolv.conf}"
 }
 
-# has_network — ping first, then HTTPS: many networks drop ICMP, and virtual machines too
+# has_network — Check basic network connectivity
+#
+# Ping is dropped in many networks. So port 443 of the server the installation needs: without
+# curl, which a live medium may not have, and without TLS, which fails when the clock is wrong.
+# The clock is set after this.
 has_network() {
     ping -c 1 -W 3 gentoo.org &>/dev/null && return 0
     ping -c 1 -W 3 google.com &>/dev/null && return 0
+    timeout 8 bash -c 'exec 3<>/dev/tcp/distfiles.gentoo.org/443' &>/dev/null && return 0
+    # Through a proxy only what downloads gets out, and that has settings of its own for it
     if command -v curl &>/dev/null; then
         curl -fsSL --max-time 5 -o /dev/null https://distfiles.gentoo.org/ &>/dev/null
     else
@@ -509,6 +515,19 @@ _device_in_use() {
     compgen -G "${sys}/fs/btrfs/*/devices/${name}" >/dev/null || compgen -G "${sys}/class/block/${name}/holders/*" >/dev/null
 }
 
+# _sync_esp <directory> <phase> — To the disk with what the phase has written to the ESP
+#
+# Stops when the device refuses: the boot loader may be incomplete. Going on ended with a system
+# that does not start and with the checkpoint `finalize`, after which --resume does nothing.
+# "I/O error" is what musl calls it. A sync that knows no -f is no error.
+_sync_esp() {
+    local why
+    if why=$(LC_ALL=C sync -f "$1" 2>&1); then return 0; fi
+    sync
+    if [[ "${why}" != *"nput/output error"* && "${why}" != *"I/O error"* && "${why}" != *"o space left"* && "${why}" != *"ead-only file system"* ]]; then return 0; fi
+    die "The EFI partition could not be written in the phase \"$2\" (${why##*: }), so the boot loader on it may be incomplete. What is installed so far is kept. Check the disk, then run ./install.sh --resume: it repeats this phase."
+}
+
 # checkpoint_set — Mark a phase as completed
 checkpoint_set() {
     local name="$1"
@@ -521,7 +540,10 @@ checkpoint_set() {
         sync -f "${CHECKPOINT_DIR}" 2>/dev/null || sync
         local esp
         for esp in "${MOUNTPOINT}/efi" /efi; do
-            if [[ -d "${esp}" ]]; then sync -f "${esp}" 2>/dev/null || true; fi
+            [[ -d "${esp}" ]] || continue
+            # /efi outside the chroot is that of the system the installer was started from
+            if [[ "${esp}" == /efi && "${_IN_CHROOT:-0}" != "1" ]]; then sync -f "${esp}" 2>/dev/null || true; continue; fi
+            _sync_esp "${esp}" "${name}"
         done
     fi
     # Optional metadata is stored as the checkpoint file's content so a later
