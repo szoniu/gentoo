@@ -560,6 +560,23 @@ _exec_src=$(sed -n '/^disk_execute_plan()/,/^}/p' "${SCRIPT_DIR}/lib/disk.sh")
 assert_eq "deferred mkfs runs with TRY_NO_CONTINUE" "1" \
     "$(printf '%s' "${_exec_src}" | grep -c 'TRY_NO_CONTINUE=1 try "${fmt_desc}"' || true)"
 
+echo "=== The kernel has an older table than the disk: nothing is shrunk (gentoo#27) ==="
+# The program works on what the kernel calls dysk2, sfdisk on entry 2 of the table. Changed while
+# the disk was in use, these are two places. Real sfdisk on an image file, the rest is recorded.
+IMG=$(mktemp -d); _SFDISK=$(PATH="${PATH}:/usr/sbin:/sbin" command -v sfdisk)
+_stale() { ( # <start of partition 2 as the kernel has it>
+    rm -rf "${IMG:?}/sys" "${IMG}/dysk"; truncate -s 60G "${IMG}/dysk"; : > "${IMG}/ran"
+    printf 'label: gpt\nstart=1MiB, size=512MiB\nsize=40GiB\n' | "${_SFDISK}" -q "${IMG}/dysk"
+    export SYSFS_BLOCK="${IMG}/sys"
+    mkdir -p "${IMG}"/sys/dysk{1,2}; echo 2048 > "${IMG}/sys/dysk1/start"; echo 1048576 > "${IMG}/sys/dysk1/size"; echo "$1" > "${IMG}/sys/dysk2/start"; echo 83886080 > "${IMG}/sys/dysk2/size"
+    sfdisk() { "${_SFDISK}" "$@"; }; release_mountpoint() { :; }; cleanup_target_disk() { :; }; _partition_to_disk() { echo "${1%[0-9]}"; }; disk_plan_dualboot() { disk_plan_shrink; }
+    _reread_partition_table() { :; }; _wait_for_planned_partitions() { :; }; try() { echo "$1" >> "${IMG}/ran"; }; partprobe() { :; }
+    DISK_ACTIONS=() DISK_STDIN=() PARTITION_SCHEME=dual-boot TARGET_DISK="${IMG}/dysk" SHRINK_PARTITION="${IMG}/dysk2" SHRINK_PARTITION_FSTYPE=ext4 SHRINK_NEW_SIZE_MIB=20000 DRY_RUN=0
+    disk_execute_plan 2>"${IMG}/err" >/dev/null ) && echo -n "went on" || echo -n "stopped"; echo ", steps: $(grep -c . "${IMG}/ran" || true), why: $(grep -c 'older partition table.*Nothing has been changed' "${IMG}/err" || true)"; }
+assert_eq "the same table: goes on" "went on, steps: 3, why: 0" "$(_stale 1050624)"
+assert_eq "partition 2 starts elsewhere: stops before anything has run" "stopped, steps: 0, why: 1" "$(_stale 4096)"
+rm -rf "${IMG:?}"
+
 echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"

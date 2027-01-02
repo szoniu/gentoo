@@ -676,6 +676,28 @@ wait_for_block_device() {
     [[ -b "${dev}" ]]
 }
 
+# _kernel_sees_table — Do the kernel's partitions match the table on the disk?
+# SYSFS_BLOCK is overridable for tests.
+_kernel_sees_table() {
+    local sys="${SYSFS_BLOCK:-/sys/class/block}" dump part start size k_start k_size line
+    local factor=1 seen=0 re='^(/[^ ]+) *: *start= *([0-9]+), *size= *([0-9]+)'
+    dump=$(sfdisk --dump "${TARGET_DISK}" 2>/dev/null) || return 1
+
+    while IFS= read -r line; do
+        # sysfs counts in 512-byte units, sfdisk in sectors of the disk
+        if [[ "${line}" =~ ^sector-size:\ *([0-9]+) ]]; then factor=$(( BASH_REMATCH[1] / 512 )); fi
+        # MBR extended partition: the kernel shows only its first sectors
+        if [[ "${line}" =~ type=\ *0?(5|f|85)(,|$) ]]; then continue; fi
+        [[ "${line}" =~ ${re} ]] || continue
+        part="${BASH_REMATCH[1]##*/}" start="${BASH_REMATCH[2]}" size="${BASH_REMATCH[3]}"
+        seen=1
+        read -r k_start 2>/dev/null < "${sys}/${part}/start" || return 1
+        read -r k_size 2>/dev/null < "${sys}/${part}/size" || return 1
+        [[ "${k_start}" -eq $(( start * factor )) && "${k_size}" -eq $(( size * factor )) ]] || return 1
+    done <<< "${dump}"
+    [[ ${seen} -eq 1 ]]
+}
+
 # _reread_partition_table — make the kernel pick up a freshly written table
 _reread_partition_table() {
     if command -v partprobe &>/dev/null; then
@@ -762,6 +784,12 @@ disk_execute_plan() {
 
     # Clean up any leftover mounts from previous installation attempts
     cleanup_target_disk
+
+    # The filesystem is found under the name the kernel has for it, the entry to cut by its number
+    # in the table on the disk. After a change made while the disk was in use these can be two places.
+    if [[ "${DRY_RUN:-0}" != "1" && "${PARTITION_SCHEME:-auto}" == "dual-boot" && -n "${SHRINK_PARTITION:-}" ]] && ! _kernel_sees_table; then
+        die "The kernel still uses an older partition table of ${TARGET_DISK} than the one on the disk, so ${SHRINK_PARTITION} may be another place. Nothing has been changed. Reboot the live medium and start again."
+    fi
 
     disk_plan_show
 
