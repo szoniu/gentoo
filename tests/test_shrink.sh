@@ -589,6 +589,7 @@ _extended() { (
     TARGET_DISK=/dev/zz SHRINK_PARTITION="/dev/$2"; if _kernel_sees_table; then echo same; else echo other; fi ); }
 assert_eq "an extended partition: its size in the kernel says nothing, its start does" "same other" "$(_extended 4096 zz5) $(_extended 8192 zz5)"
 assert_eq "…and it is never the one to shrink" "other" "$(_extended 4096 zz2)"
+assert_eq "…also under the name of a link" "other" "$(ln -sfn /dev/zz2 "${IMG}/zz-part2"; _extended 4096 "..${IMG}/zz-part2")"
 rm -rf "${IMG:?}"
 
 echo ""

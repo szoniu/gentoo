@@ -692,8 +692,8 @@ _kernel_sees_table() {
         read -r k_start 2>/dev/null < "${sys}/${part}/start" || return 1
         read -r k_size 2>/dev/null < "${sys}/${part}/size" || return 1
         # MBR extended partition: the kernel shows only its first sectors. Nothing in it can be shrunk.
-        if [[ "${line}" =~ type=\ *0?(5|f|85)(,|$) ]]; then
-            [[ "/dev/${part}" != "${SHRINK_PARTITION:-}" ]] || return 1
+        if [[ "${line}" =~ type=\ *0?(5|f|F|85)(,|$) ]]; then
+            [[ "/dev/${part}" != "$(readlink -f "${SHRINK_PARTITION:-/}")" ]] || return 1
             k_size=$(( size * factor ))
         fi
         [[ "${k_start}" -eq $(( start * factor )) && "${k_size}" -eq $(( size * factor )) ]] || return 1
