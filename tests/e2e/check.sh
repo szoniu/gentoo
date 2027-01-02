@@ -47,7 +47,9 @@ else
     on() { rc-service "$1" status >/dev/null 2>&1; }
 fi
 for name in NetworkManager sshd; do works "${name} runs" on "${name}"; done
-works "somebody can log in at the console" pgrep -f 'agetty.* tty1|agetty .*tty1'
+works "somebody can log in at the console" pgrep -t tty1 getty
+# A getty runs just as well where nothing is drawn: with UEFI there is no VGA text
+works "and it can be seen" sh -c 'for c in /sys/class/vtconsole/*; do [ "$(cat "$c/bind")" = 1 ] && ! grep -q dummy "$c/name" && exit 0; done; cat /sys/class/vtconsole/*/name; exit 1'
 
 # --- network and clock ---
 works "address" soon 60 sh -c 'ip -4 -br address | grep -v ^lo | grep -q "[0-9]\."'
@@ -164,7 +166,7 @@ empty "no step was skipped" "$(cat /var/log/gentoo-installer-skipped.log 2>/dev/
 empty "nothing left of the installation" "$(ls -d /build-swap /tmp/gentoo-installer /tmp/*gum* /tmp/genkernel* 2>/dev/null)"
 empty "no half-merged package" "$(ls -d /var/db/pkg/*/-MERGING-* 2>/dev/null)"
 python3 - > /run/files <<'P'
-import glob, hashlib
+import glob, hashlib, re
 wrong, n = [], 0
 for contents in glob.glob('/var/db/pkg/*/*/CONTENTS'):
     package = '/'.join(contents.split('/')[4:6])
@@ -174,7 +176,8 @@ for contents in glob.glob('/var/db/pkg/*/*/CONTENTS'):
         path, md5, _ = line[4:].rstrip('\n').rsplit(' ', 2)
         # Those in /etc are for changing. An empty one is a placeholder, which the package
         # fills or removes itself afterwards (loaders.cache, the initrd of a ready-made kernel)
-        if path.startswith('/etc/') or md5 == hashlib.md5(b'').hexdigest():
+        # In the Makefile of the kernel the installer writes the name of its build
+        if path.startswith('/etc/') or md5 == hashlib.md5(b'').hexdigest() or re.fullmatch('/usr/src/linux-[^/]+/Makefile', path):
             continue
         n += 1
         try:
