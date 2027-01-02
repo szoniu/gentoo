@@ -14,6 +14,7 @@
 #   vm.sh back <name> <disk>...    put that on the disks
 #   vm.sh same <name> <disk>       is the disk still what was kept under that name?
 #   vm.sh shot <file.png>          picture of its screen
+#   vm.sh type <text>              on its keyboard, \n is Enter
 #   vm.sh stop                     pull the plug (no shutdown in the guest)
 #   vm.sh image                    once, on a host without systemd: Docker image with QEMU
 #
@@ -230,6 +231,7 @@ case "${cmd}" in
     back)   back "$@" ;;
     same)   named "$1"; tool qemu-img compare -q "$(disk "$2")" "${VM_DIR}/$1.$2.kept" ;;
     shot)   qmp shot "$1" ;;
+    type)   qmp type "$1" ;;
     running) running ;;
     stop)   stop ;;
     *)      sed -n '2,/^[^#]/{ s/^# \{0,1\}//p; }' "${BASH_SOURCE[0]}" >&2; exit 2 ;;

@@ -126,7 +126,8 @@ empty "no errors of the file system" "$(dmesg | grep -E '(EXT4|XFS|BTRFS)[^:]*:?
 # --- accounts ---
 for group in wheel audio video; do works "${USERNAME} is in ${group}" sh -c "id -nG '${USERNAME}' | grep -qw ${group}"; done
 works "sudo" sh -c "visudo -cq && sudo -l -U '${USERNAME}' | grep -q '(ALL'"
-same "home of ${USERNAME}" "${USERNAME} 700" "$(stat -c '%U %a' "/home/${USERNAME}")"
+# 755 is what Gentoo gives (UMASK in login.defs), 700 what the installer gives after a power cut
+works "home of ${USERNAME}: nobody else writes there" test -n "$(find "/home/${USERNAME}" -maxdepth 0 -user "${USERNAME}" ! -perm /go=w)"
 hashes=$(cut -d: -f2 /etc/shadow | grep '^\$')
 same "accounts with a password" 2 "$(grep -c . <<< "${hashes}")"
 same "who can read them" "root" "$(stat -c '%U' /etc/shadow)$(find /etc/shadow -perm /o=r)"
@@ -141,6 +142,23 @@ empty "hashes are only in /etc/shadow" "$(grep -vxE '/var/log/check-control|/etc
 if systemd; then empty "and not in the journal" "$(journalctl -a --no-pager 2>/dev/null | grep -F -f /run/hashes | head -n 1 | cut -c1-80)"; fi
 rm -f /run/hashes
 
+# --- desktop ---
+case "${DESKTOP_TYPE:-none}" in
+    plasma) manager=sddm greeter='sddm-greeter.*' ;;
+    gnome)  manager=gdm greeter='gnome-shell' ;;
+    *)      manager="" ;;
+esac
+if [[ -n "${manager}" ]]; then
+    works "display manager" on display-manager
+    works "${manager} runs" pgrep -x "${manager}"
+    works "login screen" soon 90 pgrep -f "${greeter}"
+    systemd || works "elogind" on elogind
+    # The names of the console and of X differ, those of most countries do not
+    works "keyboard of the login screen" grep -q "XkbLayout" /etc/X11/xorg.conf.d/00-keyboard.conf
+    if [[ "${KEYMAP}" == pl ]]; then works "it is the Polish one" grep -q 'XkbLayout" "pl"' /etc/X11/xorg.conf.d/00-keyboard.conf; fi
+fi
+echo "config files that wait for etc-update: $(find /etc -name '._cfg*' | tr '\n' ' ')"
+
 # --- what was installed ---
 empty "no step was skipped" "$(cat /var/log/gentoo-installer-skipped.log 2>/dev/null)"
 empty "nothing left of the installation" "$(ls -d /build-swap /tmp/gentoo-installer /tmp/*gum* /tmp/genkernel* 2>/dev/null)"
@@ -154,7 +172,9 @@ for contents in glob.glob('/var/db/pkg/*/*/CONTENTS'):
         if not line.startswith('obj '):
             continue
         path, md5, _ = line[4:].rstrip('\n').rsplit(' ', 2)
-        if path.startswith('/etc/'):      # those are for changing
+        # Those in /etc are for changing. An empty one is a placeholder, which the package
+        # fills or removes itself afterwards (loaders.cache, the initrd of a ready-made kernel)
+        if path.startswith('/etc/') or md5 == hashlib.md5(b'').hexdigest():
             continue
         n += 1
         try:

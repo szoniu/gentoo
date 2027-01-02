@@ -174,12 +174,30 @@ do_start() {
     grep -E '^(FAIL|RESULT)' "${OUT}.${name}.check.txt" | while read -r line; do say "    ${line}"; done || true
     timeout 20 "${HERE}/vm.sh" shot "${RUN}.${name}.png" || true
     [[ ${rc} -eq 0 ]] || fail "check.sh ended with ${rc}, see ${OUT}.${name}.check.txt"
+    desktop "${name}"
     step "shutdown (${name})"
     guest 20 poweroff || true
     for _ in $(seq 1 90); do if ! vm running; then break; fi; sleep 1; done
     if vm running; then fail "it does not switch itself off"; fi
     vm same "${RUN}-before" other || fail "the disk of somebody else is not what it was"
     say "    the other disk is unchanged"
+}
+
+# desktop <name> — log in at the login screen, with the keyboard
+desktop() {
+    local name="$1" type user shell
+    type=$(sed -n "s/^DESKTOP_TYPE='\(.*\)'/\1/p" "${PRESET}")
+    user=$(sed -n "s/^USERNAME='\(.*\)'/\1/p" "${PRESET}")
+    case "${type}" in plasma) shell=plasmashell ;; gnome) shell=gnome-shell ;; *) return 0 ;; esac
+    step "login at the login screen (${name})"
+    vm shot "${RUN}.${name}.login.png"
+    vm type "$(cat "${VM_DIR}/password")\\n"
+    # It draws without a graphics card, and the first start is the slow one
+    guest 260 "for _ in \$(seq 1 120); do pgrep -u ${user} -x ${shell} >/dev/null && exit 0; sleep 2; done; exit 1" || fail "no ${shell} after the login, see ${OUT}.${name}.login.png"
+    sleep 30
+    vm shot "${RUN}.${name}.desktop.png"
+    guest 20 "pgrep -u ${user} -x ${shell} >/dev/null && pgrep -u ${user} -x pipewire >/dev/null && pgrep -u ${user} -x wireplumber >/dev/null" || fail "${shell} or the sound did not stay, see ${OUT}.${name}.desktop.png"
+    say "    ${shell} and the sound run: ${OUT}.${name}.desktop.png"
 }
 
 do_resume() {

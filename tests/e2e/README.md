@@ -12,9 +12,10 @@ Od pustego dysku: oficjalny minimalny nośnik, `install.sh --install` z presetem
 
 | Preset | Co sprawdza | Ile trwa |
 |---|---|---|
-| `openrc-ext4` | OpenRC, `dist-kernel`, ext4 | |
+| `openrc-ext4` | OpenRC, `dist-kernel`, ext4 | 50 min, każde `--resume` 1-12 min |
 | `genkernel-xfs` | systemd, `genkernel`, xfs | |
 | `systemd-btrfs` | systemd, `dist-kernel`, btrfs (domyślny układ kreatora) | |
+| `plasma-openrc` | Plasma na OpenRC, btrfs, logowanie na ekranie SDDM; z `DISK_GB=70 INSTALL_LIMIT=43200` | |
 
 Własny preset podaje się ścieżką. Dysk, hasła i ich hashe dokłada skrypt.
 
