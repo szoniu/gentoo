@@ -681,7 +681,7 @@ wait_for_block_device() {
 _kernel_sees_table() {
     local sys="${SYSFS_BLOCK:-/sys/class/block}" dump part start size k_start k_size line
     local factor=1 seen=0 re='^(/[^ ]+) *: *start= *([0-9]+), *size= *([0-9]+)'
-    dump=$(sfdisk --dump "${TARGET_DISK}" 2>/dev/null) || return 1
+    dump=$(sfdisk --dump "$(readlink -f "${TARGET_DISK}")" 2>/dev/null) || return 1    # the kernel knows no links
 
     while IFS= read -r line; do
         # sysfs counts in 512-byte units, sfdisk in sectors of the disk

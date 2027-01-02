@@ -574,6 +574,8 @@ _stale() { ( # <start of partition 2 as the kernel has it>
     DISK_ACTIONS=() DISK_STDIN=() PARTITION_SCHEME=dual-boot TARGET_DISK="${IMG}/dysk" SHRINK_PARTITION="${IMG}/dysk2" SHRINK_PARTITION_FSTYPE=ext4 SHRINK_NEW_SIZE_MIB=20000 DRY_RUN=0
     disk_execute_plan 2>"${IMG}/err" >/dev/null ) && echo -n "went on" || echo -n "stopped"; echo ", steps: $(grep -c . "${IMG}/ran" || true), why: $(grep -c 'older partition table.*Nothing has been changed' "${IMG}/err" || true)"; }
 assert_eq "the same table: goes on" "went on, steps: 3, why: 0" "$(_stale 1050624)"
+_stale 1050624 >/dev/null; ln -sfn "${IMG}/dysk" "${IMG}/by-id"
+assert_eq "a disk named by a link (/dev/disk/by-id) is the same disk" "0" "$( (sfdisk() { "${_SFDISK}" "$@"; }; SYSFS_BLOCK="${IMG}/sys" TARGET_DISK="${IMG}/by-id"; _kernel_sees_table) >/dev/null 2>&1; echo $?)"
 assert_eq "partition 2 starts elsewhere: stops before anything has run" "stopped, steps: 0, why: 1" "$(_stale 4096)"
 rm -rf "${IMG:?}"
 
