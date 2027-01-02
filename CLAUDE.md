@@ -315,6 +315,7 @@ bash tests/test_kernel_config.sh # _patch_kernel_config: promocja =m→=y, brak 
 bash tests/test_local_scope.sh  # Zmienne `local` referowane spoza deklarującej je funkcji — cała lib/ + tui/ (2 assertions)
 
 bash tests/e2e/atoms.sh          # Czy każdy pakiet z instalatora jeszcze istnieje i nie jest zamaskowany (sieć, parę sekund); puszczać przed wydaniem i przed instalacją na sprzęcie
+bash tests/e2e/full.sh openrc-ext4 # Cała instalacja w maszynie od pustego dysku, start, kontrola od środka, na życzenie odcięty prąd i --resume (ok. godziny); opis i presety: tests/e2e/README.md
 bash tests/e2e/accounts.sh       # Konto i hashe po odcięciu prądu, prawdziwe useradd i chpasswd (Docker)
 bash tests/e2e/look.sh           # TYLKO w maszynie testowej, jako root: sumy ext4, xfs, btrfs, f2fs i ntfs po zaglądaniu
 bash tests/e2e/os-prober.sh      # TYLKO w maszynie testowej: prawdziwy os-prober z łatkami Gentoo obok systemów na btrfs
