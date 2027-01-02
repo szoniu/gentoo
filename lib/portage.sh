@@ -258,6 +258,32 @@ LINGUAS="$(echo "${LOCALE:-en_US.UTF-8}" | cut -d_ -f1) en"
 MAKECONF
 }
 
+# _freshen_tree — From the snapshot of last night to now
+#
+# Most of the time another server answers the next try. One of them with a file too many is
+# no reason to wait at a menu, perhaps all night: the snapshot is complete, its signature
+# was checked, and Portage puts a download in its place only after checking it. But emerge-webrsync also takes a snapshot of up to
+# 40 days ago, and may have been skipped: without a tree of this week the menu stays.
+_freshen_tree() {
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then einfo "[DRY-RUN] Would execute: emerge --sync"; return 0; fi
+    local n made="" age
+    for n in 1 2 3; do
+        einfo "Running: emerge --sync (${n} of 3)"
+        if emerge --sync 2>&1 | tee -a "${LOG_FILE}"; then return 0; fi
+        sleep "${SYNC_WAIT:-10}"
+    done
+    read -r made _ 2>/dev/null < "${PORTAGE_TREE:-/var/db/repos/gentoo}/metadata/timestamp.x" || true
+    if [[ "${made}" =~ ^[0-9]+$ ]]; then
+        age=$(( $(date +%s) - made ))
+        # A day ahead is a clock that is not quite right
+        if (( age > -86400 && age < 7 * 86400 )); then
+            ewarn "No server had a good tree. The snapshot is from $(date -d "@${made}" +%F), that is new enough to go on"
+            return 0
+        fi
+    fi
+    try "Running emerge --sync" emerge --sync
+}
+
 # portage_sync — Initial portage tree sync
 portage_sync() {
     einfo "Syncing Portage repository..."
@@ -265,8 +291,7 @@ portage_sync() {
     # First sync with emerge-webrsync (faster initial download)
     try "Running emerge-webrsync" emerge-webrsync
 
-    # Then update with emerge --sync
-    try "Running emerge --sync" emerge --sync
+    _freshen_tree
 
     einfo "Portage tree synced"
 }

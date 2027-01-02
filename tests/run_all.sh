@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Mapa plik:narzędzie dla testów wymagających wersji GNU (script — z util-linux, flagi -qec).
 # test_shrink.sh: gałąź z pty woła `timeout … script -qec`; BSD script (macOS) tych flag nie zna.
 GNU_REQUIREMENTS=("tests/test_infer_config.sh:sed" "tests/test_resume.sh:stat"
-    "tests/test_shrink.sh:timeout" "tests/test_shrink.sh:script")
+    "tests/test_preflight.sh:date" "tests/test_shrink.sh:timeout" "tests/test_shrink.sh:script")
 
 include_shellcheck=true
 for option in "$@"; do
@@ -20,7 +20,7 @@ cd "${SCRIPT_DIR}"
 TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TEMP_DIR}"' EXIT
 mkdir -p "${TEMP_DIR}/bin"
-for tool in sed stat timeout; do
+for tool in sed stat timeout date; do
     if ! "${tool}" --version 2>/dev/null | grep GNU >/dev/null; then
         if command -v "g${tool}" >/dev/null 2>&1; then
             ln -s "$(command -v "g${tool}")" "${TEMP_DIR}/bin/${tool}"

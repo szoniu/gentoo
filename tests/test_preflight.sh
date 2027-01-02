@@ -48,6 +48,31 @@ assert_eq "it cannot be set: said, but no reason to stop" "ntpdate: [-u] [pool.n
 assert_eq "…nor with ntpd" "ntpd: [-gq] could not be set WENT-ON" "$(_clock false ntpd)"
 assert_eq "chrony waits for its server for ever: not here" "chronyd: [-q] [pool pool.ntp.org iburst] could not be set WENT-ON" "$(_clock "exec sleep 5" chronyd)"
 
+echo "=== The Portage tree, when a server has a bad one ==="
+# _sync <which --sync is good, 9 for none> [days since the snapshot was made, none for no tree] —
+# what was asked for, and how it ended. In --non-interactive a command that fails in try ends
+# the installation: that stands for the menu
+_sync() {
+    local bin="${T}/sync-bin" age="${2:-0}"
+    export PORTAGE_TREE="${T}/tree"
+    rm -rf "${bin}" "${PORTAGE_TREE}"; mkdir -p "${bin}" "${PORTAGE_TREE}/metadata"; : > "${T}/sync"
+    if [[ "${age}" != none ]]; then echo "$(( $(date +%s) - age * 86400 )) some day" > "${PORTAGE_TREE}/metadata/timestamp.x"; fi
+    printf '#!/bin/sh\necho webrsync >> "%s"\n' "${T}/sync" > "${bin}/emerge-webrsync"
+    printf '#!/bin/sh\necho "$*" >> "%s"\n[ "$(grep -c ^--sync "%s")" -ge %s ]\n' "${T}/sync" "${T}/sync" "$1" > "${bin}/emerge"
+    chmod +x "${bin}"/*
+    ( source "${LIB_DIR}/portage.sh"; PATH="${bin}:${PATH}"; NON_INTERACTIVE=1; SYNC_WAIT=0; portage_sync; echo WENT-ON ) > "${T}/sync-said" 2>&1 || true
+    echo "$(paste -sd' ' "${T}/sync") $(grep -oE 'WENT-ON|is from [0-9-]+|aborting' "${T}/sync-said" | paste -sd' ' - || true)"
+}
+assert_eq "the first server is good: asked once" "webrsync --sync WENT-ON" "$(_sync 1)"
+assert_eq "the second one is" "webrsync --sync --sync WENT-ON" "$(_sync 2)"
+assert_eq "none is, the snapshot is new: on with it, and its date is said" \
+    "webrsync --sync --sync --sync is from $(date -d '2 days ago' +%F) WENT-ON" "$(_sync 9 2)"
+# emerge-webrsync takes one of up to 40 days ago when the mirror has nothing newer
+assert_eq "none is, the snapshot is old: the menu" "webrsync --sync --sync --sync --sync aborting" "$(_sync 9 20)"
+assert_eq "none is, and no snapshot (skipped at the menu): the menu" "webrsync --sync --sync --sync --sync aborting" "$(_sync 9 none)"
+assert_eq "a date in the future says nothing" "webrsync --sync --sync --sync --sync aborting" "$(_sync 9 -20)"
+assert_eq "at the menu, a server that is good again is enough" "webrsync --sync --sync --sync --sync WENT-ON" "$(_sync 4 none)"
+
 echo "=== NetworkManager without a desktop ==="
 # USE=dbus is global only with a desktop. Without one emerge refused to build
 # NetworkManager: it needs wpa_supplicant with dbus.
