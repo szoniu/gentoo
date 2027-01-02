@@ -288,7 +288,7 @@ bash tests/test_untouched.sh     # Zaglądanie na cudze partycje niczego nie zap
 bash tests/test_void47.sh        # Z listy void#47: etykieta dysku, utrata terminala, sieć bez pinga, błąd zapisu ESP, root zamontowany wcześniej (19 assertions)
 bash tests/test_gum_keys.sh      # Enter przed narysowaniem okna gum, stan terminala po wyjściu (62 assertions)
 bash tests/test_bundled_gum.sh   # Skąd jest uruchamiany gum: nowy katalog w każdym przebiegu, `PATH` bez zmian, sprzątanie po Ctrl-C i błędzie (26 assertions)
-bash tests/test_preflight.sh      # Sieć i DNS bez pinga, flaga dbus dla NetworkManagera, odmowa przy 32-bitowym UEFI, zegar, programy na nośniku (46 assertions)
+bash tests/test_preflight.sh      # Sieć i DNS bez pinga, flaga dbus dla NetworkManagera, odmowa przy 32-bitowym UEFI, zegar, programy na nośniku, zepsuty serwer synchronizacji (47 assertions)
 bash tests/test_users.sh          # Faza kont, także uruchomiona drugi raz (8 assertions)
 bash tests/test_efi_entry.sh      # Wpis UEFI dla tej partycji, także po wcześniejszej instalacji; shim: wpis, plik, GRUB (34 assertions)
 bash tests/test_multiboot.sh     # Multi-boot: detekcja OS-ów, LUKS/LVM, wykluczenia EFI, nośnik live (dm/loop), pomijanie ESP nośnika, czyszczenie po wipe (68 assertions)
