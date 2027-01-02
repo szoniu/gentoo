@@ -563,20 +563,32 @@ assert_eq "deferred mkfs runs with TRY_NO_CONTINUE" "1" \
 echo "=== The kernel has an older table than the disk: nothing is shrunk (gentoo#27) ==="
 # The program works on what the kernel calls dysk2, sfdisk on entry 2 of the table. Changed while
 # the disk was in use, these are two places. Real sfdisk on an image file, the rest is recorded.
-IMG=$(mktemp -d); _SFDISK=$(PATH="${PATH}:/usr/sbin:/sbin" command -v sfdisk)
+IMG=$(mktemp -d); trap 'rm -rf "${IMG}"' EXIT
+if ! _SFDISK=$(PATH="${PATH}:/usr/sbin:/sbin" command -v sfdisk); then echo "  FAIL: sfdisk (util-linux) is required by this test"; exit 1; fi
 _stale() { ( # <start of partition 2 as the kernel has it>
     rm -rf "${IMG:?}/sys" "${IMG}/dysk"; truncate -s 60G "${IMG}/dysk"; : > "${IMG}/ran"
     printf 'label: gpt\nstart=1MiB, size=512MiB\nsize=40GiB\n' | "${_SFDISK}" -q "${IMG}/dysk"
     export SYSFS_BLOCK="${IMG}/sys"
     mkdir -p "${IMG}"/sys/dysk{1,2}; echo 2048 > "${IMG}/sys/dysk1/start"; echo 1048576 > "${IMG}/sys/dysk1/size"; echo "$1" > "${IMG}/sys/dysk2/start"; echo 83886080 > "${IMG}/sys/dysk2/size"
-    sfdisk() { "${_SFDISK}" "$@"; }; release_mountpoint() { :; }; cleanup_target_disk() { :; }; _partition_to_disk() { echo "${1%[0-9]}"; }; disk_plan_dualboot() { disk_plan_shrink; }
+    sfdisk() { "${_SFDISK}" "$@"; }; release_mountpoint() { :; }; cleanup_target_disk() { echo unmounted >> "${IMG}/ran"; }; udevadm() { echo "udev $1" >> "${IMG}/ran"; }; _partition_to_disk() { echo "${1%[0-9]}"; }; disk_plan_dualboot() { disk_plan_shrink; }
     _reread_partition_table() { :; }; _wait_for_planned_partitions() { :; }; try() { echo "$1" >> "${IMG}/ran"; }; partprobe() { :; }
     DISK_ACTIONS=() DISK_STDIN=() PARTITION_SCHEME=dual-boot TARGET_DISK="${IMG}/dysk" SHRINK_PARTITION="${IMG}/dysk2" SHRINK_PARTITION_FSTYPE=ext4 SHRINK_NEW_SIZE_MIB=20000 DRY_RUN=0
     disk_execute_plan 2>"${IMG}/err" >/dev/null ) && echo -n "went on" || echo -n "stopped"; echo ", steps: $(grep -c . "${IMG}/ran" || true), why: $(grep -c 'older partition table.*Nothing has been changed' "${IMG}/err" || true)"; }
-assert_eq "the same table: goes on" "went on, steps: 3, why: 0" "$(_stale 1050624)"
+assert_eq "the same table: goes on" "went on, steps: 5, why: 0" "$(_stale 1050624)"
+# mount (util-linux 2.42) asks udev what is on a partition: right after mkfs it was "wrong fs type", 12 times out of 12
+assert_eq "…and udev is waited for at the end, before anything is mounted" "udev settle" "$(tail -1 "${IMG}/ran")"
 _stale 1050624 >/dev/null; ln -sfn "${IMG}/dysk" "${IMG}/by-id"
 assert_eq "a disk named by a link (/dev/disk/by-id) is the same disk" "0" "$( (sfdisk() { "${_SFDISK}" "$@"; }; SYSFS_BLOCK="${IMG}/sys" TARGET_DISK="${IMG}/by-id"; _kernel_sees_table) >/dev/null 2>&1; echo $?)"
 assert_eq "partition 2 starts elsewhere: stops before anything has run" "stopped, steps: 0, why: 1" "$(_stale 4096)"
+# _extended <start of partition 2 in the kernel> <partition to shrink> — an MS-DOS table, 2 is the extended one
+_extended() { (
+    SYSFS_BLOCK="${IMG}/ext"; rm -rf "${SYSFS_BLOCK}"; mkdir -p "${SYSFS_BLOCK}"/zz{1,2,5}
+    echo 2048 > "${SYSFS_BLOCK}/zz1/start"; echo 1000 > "${SYSFS_BLOCK}/zz1/size"; echo "$1" > "${SYSFS_BLOCK}/zz2/start"; echo 2 > "${SYSFS_BLOCK}/zz2/size"
+    echo 6144 > "${SYSFS_BLOCK}/zz5/start"; echo 2000 > "${SYSFS_BLOCK}/zz5/size"
+    sfdisk() { printf '/dev/%s\n' 'zz1 : start= 2048, size= 1000, type=83' 'zz2 : start= 4096, size= 9000, type=5' 'zz5 : start= 6144, size= 2000, type=83'; }
+    TARGET_DISK=/dev/zz SHRINK_PARTITION="/dev/$2"; if _kernel_sees_table; then echo same; else echo other; fi ); }
+assert_eq "an extended partition: its size in the kernel says nothing, its start does" "same other" "$(_extended 4096 zz5) $(_extended 8192 zz5)"
+assert_eq "…and it is never the one to shrink" "other" "$(_extended 4096 zz2)"
 rm -rf "${IMG:?}"
 
 echo ""
