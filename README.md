@@ -333,6 +333,7 @@ Installer automatycznie:
 - Wykrywa istniejący ESP z Windows Boot Manager i innymi bootloaderami
 - Reuse'uje ESP (nigdy go nie formatuje!)
 - Oferuje **shrink wizard** — interaktywne zmniejszanie istniejącej partycji (NTFS/ext4/btrfs/xfs) żeby zrobić miejsce na Gentoo
+  **Przed zmniejszaniem zrób kopię danych.** Zmniejszanie przenosi pliki, a przerwane w trakcie (brak prądu) może je uszkodzić, przede wszystkim na NTFS. Windowsa bezpieczniej zmniejszyć w nim samym (Zarządzanie dyskami) i dać instalatorowi wolne miejsce; partycji z BitLockerem inaczej się nie da.
 - GRUB instaluje się do `EFI/Gentoo/` obok `EFI/Microsoft/` i innych
 - `os-prober` dodaje wszystkie wykryte OS-y do menu GRUB
 - Partycje z istniejącymi OS-ami są oznaczone w menu — przypadkowe nadpisanie wymaga potwierdzenia `ERASE`
